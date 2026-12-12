@@ -2,7 +2,6 @@ import React from 'react';
 import {
   ArrowRight,
   Bot,
-  Database,
   Languages,
   MapPin,
   Radar,
@@ -11,10 +10,19 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEMO_IMAGES } from '../data/demoData';
+import { AppPage } from '../types/lifegrid';
 import { ResilientImage } from '../components/SharedUi';
 
 export const LandingPage: React.FC = () => {
-  const { navigate, loginWithDemoRole, user } = useApp();
+  const { navigate, user } = useApp();
+
+  const openModule = (target: AppPage) => {
+    if (user) {
+      navigate(target);
+    } else {
+      navigate('auth');
+    }
+  };
 
   return (
     <div className="min-h-screen bg-white text-slate-900">
@@ -49,10 +57,10 @@ export const LandingPage: React.FC = () => {
               Relief Radar
             </a>
             <a
-              href="#architecture"
+              href="#governance"
               className="hover:text-navy-900 transition-colors whitespace-nowrap shrink-0"
             >
-              API Architecture
+              Governance
             </a>
           </nav>
 
@@ -93,18 +101,18 @@ export const LandingPage: React.FC = () => {
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <button
                 type="button"
-                onClick={() => navigate('auth')}
+                onClick={() => (user ? navigate(user.role) : navigate('auth'))}
                 className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-navy-900 rounded-lg hover:bg-navy-800 transition-colors whitespace-nowrap"
               >
-                Launch Operations Console
+                {user ? 'Open Operations Console' : 'Launch Operations Console'}
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
               <button
                 type="button"
-                onClick={() => loginWithDemoRole('admin', 'map')}
+                onClick={() => openModule('map')}
                 className="px-4 py-3 text-sm font-semibold text-teal-700 hover:text-teal-800 transition-colors whitespace-nowrap"
               >
-                Preview Live Incident Map
+                Explore Incident Map
               </button>
             </div>
           </div>
@@ -116,7 +124,7 @@ export const LandingPage: React.FC = () => {
                 alt="Indian emergency operations coordinators reviewing district incident maps and supply tables"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-navy-950/90 via-navy-950/45 to-transparent p-6">
+              <div className="absolute inset-x-0 bottom-0 bg-navy-950/90 border-t border-navy-800 p-5 sm:p-6">
                 <p className="text-xs text-teal-300 font-medium">
                   District Emergency Operations Centre · Multi-Agency Dispatch
                 </p>
@@ -158,12 +166,12 @@ export const LandingPage: React.FC = () => {
             </p>
           </div>
           <div className="p-5">
-            <p className="text-xs text-slate-500">Backend Contract</p>
+            <p className="text-xs text-slate-500">Accountable Triage</p>
             <p className="font-display text-xl font-bold text-navy-950 mt-1">
-              Python Flask + MySQL
+              Human-in-the-Loop
             </p>
             <p className="text-xs text-slate-600 mt-1">
-              Configurable REST client with Demo Mode toggle
+              Coordinator approval for verification & dispatch
             </p>
           </div>
         </div>
@@ -187,7 +195,7 @@ export const LandingPage: React.FC = () => {
 
           <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Marquee Card 1 */}
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-7 flex flex-col justify-between">
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-4">
                   <span className="font-mono text-xs font-medium text-teal-700">01.</span>
@@ -208,7 +216,7 @@ export const LandingPage: React.FC = () => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => loginWithDemoRole('admin', 'map')}
+                  onClick={() => openModule('map')}
                   className="text-xs font-semibold text-teal-700 hover:text-teal-800 whitespace-nowrap"
                 >
                   Open Incident Map
@@ -219,7 +227,7 @@ export const LandingPage: React.FC = () => {
             {/* Card 2 */}
             <div
               id="relief-radar"
-              className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-7 flex flex-col justify-between"
+              className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between"
             >
               <div>
                 <div className="flex items-center justify-between gap-4">
@@ -241,7 +249,7 @@ export const LandingPage: React.FC = () => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => loginWithDemoRole('admin', 'radar')}
+                  onClick={() => openModule(user?.role === 'admin' ? 'radar' : user ? user.role : 'auth')}
                   className="text-xs font-semibold text-teal-700 hover:text-teal-800 whitespace-nowrap"
                 >
                   View Gap Radar
@@ -250,7 +258,7 @@ export const LandingPage: React.FC = () => {
             </div>
 
             {/* Card 3 */}
-            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-7 flex flex-col justify-between">
+            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-4">
                   <span className="font-mono text-xs font-medium text-teal-700">03.</span>
@@ -270,7 +278,7 @@ export const LandingPage: React.FC = () => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => loginWithDemoRole('citizen', 'ai')}
+                  onClick={() => openModule('ai')}
                   className="text-xs font-semibold text-teal-700 hover:text-teal-800 whitespace-nowrap"
                 >
                   Open AI Hub
@@ -279,7 +287,7 @@ export const LandingPage: React.FC = () => {
             </div>
 
             {/* Card 4 */}
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-7 flex flex-col justify-between">
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-4">
                   <span className="font-mono text-xs font-medium text-teal-700">04.</span>
@@ -291,7 +299,7 @@ export const LandingPage: React.FC = () => {
                 <p className="text-sm text-slate-600 mt-2.5 leading-relaxed max-w-xl">
                   Project 24-hour and 72-hour requirements for potable water, trauma kits, dry
                   rations, and rescue boats. Pair open incidents with the nearest credentialed
-                  volunteer and stocked supply depot via clean Flask REST endpoints.
+                  volunteer and stocked supply depot for coordinator sign-off.
                 </p>
               </div>
               <div className="mt-6 pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
@@ -300,7 +308,7 @@ export const LandingPage: React.FC = () => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => loginWithDemoRole('admin', 'ai')}
+                  onClick={() => openModule('ai')}
                   className="text-xs font-semibold text-teal-700 hover:text-teal-800 whitespace-nowrap"
                 >
                   Explore AI Intelligence
@@ -326,10 +334,10 @@ export const LandingPage: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => navigate('auth')}
+              onClick={() => (user ? navigate(user.role) : navigate('auth'))}
               className="text-sm font-semibold text-navy-900 hover:text-teal-700 transition-colors whitespace-nowrap"
             >
-              Try Role Consoles in Demo Mode →
+              Access Your Role Console →
             </button>
           </div>
 
@@ -356,7 +364,7 @@ export const LandingPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => loginWithDemoRole('volunteer')}
+                  onClick={() => openModule(user?.role === 'volunteer' || user?.role === 'admin' ? 'volunteer' : 'auth')}
                   className="mt-5 text-left text-xs font-semibold text-teal-700 hover:text-teal-800"
                 >
                   Open Volunteer Dashboard →
@@ -386,7 +394,7 @@ export const LandingPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => loginWithDemoRole('citizen')}
+                  onClick={() => openModule(user ? 'citizen' : 'auth')}
                   className="mt-5 text-left text-xs font-semibold text-teal-700 hover:text-teal-800"
                 >
                   Open Citizen Dashboard →
@@ -416,7 +424,7 @@ export const LandingPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => loginWithDemoRole('admin')}
+                  onClick={() => openModule(user?.role === 'admin' ? 'admin' : 'auth')}
                   className="mt-5 text-left text-xs font-semibold text-teal-700 hover:text-teal-800"
                 >
                   Open Admin Command Centre →
@@ -427,47 +435,47 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Flask + MySQL Architecture Section */}
+      {/* Operational Governance & Accountability Section */}
       <section
-        id="architecture"
+        id="governance"
         className="border-t border-slate-200 bg-navy-950 text-slate-100 py-16 lg:py-20"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           <div className="lg:col-span-6">
             <p className="text-xs font-medium text-teal-400">
-              Decoupled Frontend Architecture
+              Verified Operations & Governance
             </p>
             <h2
               className="font-display text-3xl font-bold tracking-tight text-white mt-2"
               style={{ textWrap: 'balance' }}
             >
-              Engineered to connect cleanly with your Python Flask and MySQL backend.
+              Accountable emergency workflows built for district command centres.
             </h2>
             <p className="mt-4 text-sm text-slate-300 leading-relaxed max-w-xl">
-              No hardcoded fake backend responses or embedded Node/Firebase workarounds. Switch
-              between clearly marked Demonstration Mode and Live Flask API Mode anytime from
-              Profile & Settings using your configurable base URL.
+              Every incident verification, responder dispatch, and relief stock allocation is
+              authenticated, role-restricted, and logged with a complete audit trail so human
+              coordinators remain in full command of critical decisions.
             </p>
 
             <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="border border-navy-800 rounded-xl p-4 bg-navy-900/60">
-                <Database className="w-5 h-5 text-teal-400" aria-hidden="true" />
+                <ShieldCheck className="w-5 h-5 text-teal-400" aria-hidden="true" />
                 <h3 className="text-sm font-semibold text-white mt-3">
-                  MySQL-Aligned Schemas
+                  Verified Audit Timelines
                 </h3>
                 <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                  Typed TypeScript models for users, incidents, dispatch timelines, volunteers,
-                  supply hubs, and gap zones.
+                  Every citizen report passes through admin verification and timestamped milestone
+                  updates before closure.
                 </p>
               </div>
               <div className="border border-navy-800 rounded-xl p-4 bg-navy-900/60">
                 <Users className="w-5 h-5 text-teal-400" aria-hidden="true" />
                 <h3 className="text-sm font-semibold text-white mt-3">
-                  JWT Bearer Auth & CORS Ready
+                  Role-Separated Access Control
                 </h3>
                 <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                  Automatic Bearer token headers, request timeouts, health check diagnostics, and
-                  honest HTTP error recovery.
+                  Citizens, volunteers, and SEOC administrators access tailored consoles with
+                  protected sensitive incident media.
                 </p>
               </div>
             </div>
@@ -476,30 +484,28 @@ export const LandingPage: React.FC = () => {
           <div className="lg:col-span-6 bg-navy-900 border border-navy-800 rounded-xl p-6">
             <div className="flex items-center justify-between pb-4 border-b border-navy-800">
               <span className="text-xs font-medium text-slate-300">
-                Flask REST API Service Contract
+                End-to-End Response Safeguards
               </span>
-              <span className="font-mono text-xs text-teal-400">VITE_FLASK_API_BASE_URL</span>
+              <span className="text-xs font-semibold text-teal-400">Human-Approved</span>
             </div>
-            <div className="mt-4 space-y-2.5 font-mono text-xs">
+            <div className="mt-4 space-y-2.5 text-xs">
               {[
-                ['GET', '/api/v1/health', 'Flask & MySQL connection check'],
-                ['POST', '/api/v1/auth/login', 'JWT authentication & role session'],
-                ['GET / POST', '/api/v1/incidents', 'Incident query & new report creation'],
-                ['GET', '/api/v1/radar/gaps', 'Ward-level Relief Gap Radar metrics'],
-                ['POST', '/api/v1/resources/allocate', 'Depot stock transfer & dispatch'],
-                ['POST', '/api/v1/ai/classify', 'AI severity, category & agency triage'],
-                ['POST', '/api/v1/ai/translate', 'Kannada ↔ English bilingual intake'],
-                ['POST', '/api/v1/ai/analyze-image', 'Field damage photo assessment'],
-              ].map(([method, path, desc]) => (
+                ['01', 'Citizen Intake', 'Geotagged English or Kannada reports with optional restricted media'],
+                ['02', 'Advisory Triage', 'AI category, duplicate, and urgency suggestions for coordinator review'],
+                ['03', 'SEOC Verification', 'Authorized administrators verify reports before emergency dispatch'],
+                ['04', 'Volunteer Dispatch', 'Credentialed field units accept missions and log milestone updates'],
+                ['05', 'Supply Accountability', 'Depot stock requests and allocations tracked against minimum thresholds'],
+                ['06', 'Spatial Equity', 'Relief Gap Radar highlights underserved taluks and response latency'],
+              ].map(([step, title, desc]) => (
                 <div
-                  key={path}
+                  key={step}
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-2 border-b border-navy-800/80 last:border-b-0"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="text-teal-400 w-20 shrink-0">{method}</span>
-                    <span className="text-white">{path}</span>
+                    <span className="font-mono text-teal-400 w-8 shrink-0">{step}</span>
+                    <span className="font-semibold text-white">{title}</span>
                   </div>
-                  <span className="font-sans text-xs text-slate-400">{desc}</span>
+                  <span className="text-xs text-slate-400">{desc}</span>
                 </div>
               ))}
             </div>
@@ -513,38 +519,38 @@ export const LandingPage: React.FC = () => {
           <div>
             <p className="font-display text-base font-bold text-navy-950">LIFEGRID AI</p>
             <p className="text-xs text-slate-500 mt-1">
-              Emergency Response & Community Resource Coordination Frontend · India Helplines: 112 (Emergency) · 108 (Medical) · 1070 (SDMA)
+              Emergency Response & Community Resource Coordination · India Helplines: 112 (Emergency) · 108 (Medical) · 1070 (SDMA)
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-slate-600">
             <button
               type="button"
-              onClick={() => loginWithDemoRole('citizen')}
+              onClick={() => openModule('incidents')}
               className="hover:text-navy-900"
             >
-              Citizen Portal
+              Incident Reporting
             </button>
             <button
               type="button"
-              onClick={() => loginWithDemoRole('volunteer')}
+              onClick={() => openModule('map')}
               className="hover:text-navy-900"
             >
-              Volunteer Ops
+              Incident Map
             </button>
             <button
               type="button"
-              onClick={() => loginWithDemoRole('admin')}
+              onClick={() => openModule('ai')}
               className="hover:text-navy-900"
             >
-              Admin Command
+              Bilingual AI Assist
             </button>
             <button
               type="button"
-              onClick={() => navigate('profile')}
+              onClick={() => (user ? navigate(user.role) : navigate('auth'))}
               className="inline-flex items-center gap-1.5 text-teal-700 hover:text-teal-800"
             >
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              Configure Flask API
+              {user ? 'Open Console' : 'Sign In'}
             </button>
           </div>
         </div>

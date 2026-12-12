@@ -6,7 +6,22 @@ from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
-load_dotenv(os.path.join(BASE_DIR, ".env"))
+ENV_FILE_PATH = os.path.join(BASE_DIR, ".env")
+
+
+def load_backend_dotenv(override: bool | None = None) -> bool:
+    """Load backend/.env reliably regardless of working directory.
+
+    When running inside Werkzeug's debug reloader child process, override stale
+    inherited variables from the parent process so .env edits take effect.
+    """
+    should_override = (
+        override if override is not None else os.getenv("WERKZEUG_RUN_MAIN") == "true"
+    )
+    return load_dotenv(ENV_FILE_PATH, override=should_override)
+
+
+load_backend_dotenv()
 
 
 def _build_mysql_uri_from_env() -> str | None:
@@ -63,6 +78,12 @@ class BaseConfig:
     CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "")
     CLOUDINARY_ROOT_FOLDER = os.getenv("CLOUDINARY_ROOT_FOLDER", "lifegrid_flask")
 
+    EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "resend")
+    RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+    EMAIL_FROM = os.getenv("EMAIL_FROM", "LIFEGRID Emergency Ops <notifications@lifegrid.local>")
+    EMAIL_REPLY_TO = os.getenv("EMAIL_REPLY_TO", "")
+    EMAIL_RETRY_ATTEMPTS = int(os.getenv("EMAIL_RETRY_ATTEMPTS", "2"))
+
 
 class DevelopmentConfig(BaseConfig):
     """Local development configuration targeting MySQL lifegrid_flask_db."""
@@ -82,6 +103,14 @@ class TestingConfig(BaseConfig):
     SQLALCHEMY_ENGINE_OPTIONS = {}
     SECRET_KEY = secrets.token_hex(32)
     JWT_SECRET_KEY = secrets.token_hex(32)
+    AI_PROVIDER = "heuristic"
+    GEMINI_API_KEY = ""
+    CLOUDINARY_CLOUD_NAME = ""
+    CLOUDINARY_API_KEY = ""
+    CLOUDINARY_API_SECRET = ""
+    EMAIL_PROVIDER = "disabled"
+    RESEND_API_KEY = ""
+    EMAIL_RETRY_ATTEMPTS = 2
 
 
 class ProductionConfig(BaseConfig):

@@ -1,12 +1,14 @@
 import React from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Inbox,
   Info,
   RefreshCw,
   ShieldAlert,
-  Inbox,
+  X,
 } from 'lucide-react';
 import { IncidentCategory, IncidentSeverity, IncidentStatus } from '../types/lifegrid';
 
@@ -42,6 +44,75 @@ export function formatTimeAgo(isoString: string): string {
     hour12: false,
   }) + ' IST';
 }
+
+export const VerificationBadge: React.FC<{
+  status?: 'pending' | 'verified' | 'rejected';
+}> = ({ status }) => {
+  if (!status) return null;
+  if (status === 'verified') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+        Verified
+      </span>
+    );
+  }
+  if (status === 'rejected') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+        Rejected
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+      Pending Verification
+    </span>
+  );
+};
+
+export const AlertBanner: React.FC<{
+  tone: 'error' | 'success' | 'warning' | 'info';
+  message: string;
+  onDismiss?: () => void;
+}> = ({ tone, message, onDismiss }) => {
+  const styles = {
+    error: 'bg-red-50 border-red-200 text-red-800',
+    success: 'bg-teal-50 border-teal-200 text-teal-900',
+    warning: 'bg-amber-50 border-amber-200 text-amber-900',
+    info: 'bg-slate-100 border-slate-200 text-navy-900',
+  }[tone];
+
+  const Icon =
+    tone === 'error'
+      ? AlertCircle
+      : tone === 'success'
+      ? CheckCircle2
+      : tone === 'warning'
+      ? AlertTriangle
+      : Info;
+
+  return (
+    <div
+      role={tone === 'error' ? 'alert' : 'status'}
+      className={`border rounded-xl px-4 py-3 text-xs font-medium flex items-center justify-between gap-3 ${styles}`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span className="leading-relaxed">{message}</span>
+      </div>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss message"
+          className="p-1 rounded hover:bg-black/5 shrink-0"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+};
 
 export const SeverityText: React.FC<{ severity: IncidentSeverity }> = ({ severity }) => {
   if (severity === 'critical') {
@@ -108,6 +179,10 @@ export const ResilientImage: React.FC<{
   fallbackTitle?: string;
 }> = ({ src, alt, className = 'w-full h-full object-cover', fallbackTitle }) => {
   const [failed, setFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (!src || failed) {
     return (
@@ -182,7 +257,7 @@ export const ErrorStatePanel: React.FC<{
   onRetry?: () => void;
   onSwitchToDemo?: () => void;
 }> = ({
-  title = 'Unable to connect to Flask API backend',
+  title = 'Unable to load workspace data',
   errorMessage,
   onRetry,
   onSwitchToDemo,
@@ -203,10 +278,10 @@ export const ErrorStatePanel: React.FC<{
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-navy-900 text-white rounded-lg hover:bg-navy-800 transition-colors"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
-              Retry Flask Connection
+              Retry Connection
             </button>
           )}
-          {onSwitchToDemo && (
+          {import.meta.env.DEV && onSwitchToDemo && (
             <button
               type="button"
               onClick={onSwitchToDemo}

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { ArrowRight, Radar, ShieldAlert, Truck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { AlertBanner } from '../components/SharedUi';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 
 export const ReliefGapRadarPage: React.FC = () => {
-  const { reliefGaps, supplyHubs, allocateHubSupply, navigate } = useApp();
+  const { user, apiConfig, reliefGaps, supplyHubs, allocateHubSupply, navigate } = useApp();
   const [selectedGapId, setSelectedGapId] = useState<string>(reliefGaps[0]?.id ?? '');
   const [rebalanceFeedback, setRebalanceFeedback] = useState<string | null>(null);
   const [rebalanceError, setRebalanceError] = useState<string | null>(null);
@@ -17,6 +18,13 @@ export const ReliefGapRadarPage: React.FC = () => {
 
   const handleQuickRebalance = async () => {
     if (!selectedGap || !nominalHub || !nominalHub.items[0]) return;
+    if (
+      !window.confirm(
+        `Authorize transfer of 150 ${nominalHub.items[0].unit} (${nominalHub.items[0].name}) from ${nominalHub.name} to ${selectedGap.district}?`
+      )
+    ) {
+      return;
+    }
     setRebalanceError(null);
     setRebalanceFeedback(null);
     try {
@@ -67,29 +75,19 @@ export const ReliefGapRadarPage: React.FC = () => {
         </div>
 
         {rebalanceError && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-xs text-red-800 font-medium flex items-center justify-between gap-3">
-            <span>{rebalanceError}</span>
-            <button
-              type="button"
-              onClick={() => setRebalanceError(null)}
-              className="text-red-700 hover:underline shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
+          <AlertBanner
+            tone="error"
+            message={rebalanceError}
+            onDismiss={() => setRebalanceError(null)}
+          />
         )}
 
         {rebalanceFeedback && (
-          <div className="bg-teal-50 border border-teal-200 rounded-xl p-4 text-xs text-teal-900 font-medium flex items-center justify-between gap-3">
-            <span>{rebalanceFeedback}</span>
-            <button
-              type="button"
-              onClick={() => setRebalanceFeedback(null)}
-              className="text-teal-700 hover:underline shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
+          <AlertBanner
+            tone="success"
+            message={rebalanceFeedback}
+            onDismiss={() => setRebalanceFeedback(null)}
+          />
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -108,7 +106,12 @@ export const ReliefGapRadarPage: React.FC = () => {
             </div>
 
             <div className="mt-4">
-              <svg
+              {reliefGaps.length === 0 ? (
+                <div className="py-16 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                  No relief gap zones recorded yet.
+                </div>
+              ) : (
+                <svg
                 viewBox="0 0 460 280"
                 className="w-full h-auto"
                 role="img"
@@ -203,6 +206,7 @@ export const ReliefGapRadarPage: React.FC = () => {
                   );
                 })}
               </svg>
+              )}
             </div>
           </section>
 
@@ -281,14 +285,16 @@ export const ReliefGapRadarPage: React.FC = () => {
                 </div>
 
                 <div className="mt-6 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={handleQuickRebalance}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800 transition-colors"
-                  >
-                    <Truck className="w-3.5 h-3.5" aria-hidden="true" />
-                    Rebalance 150 Water Units from {nominalHub?.district}
-                  </button>
+                  {(user?.role === 'admin' || apiConfig.mode === 'demo') && nominalHub && (
+                    <button
+                      type="button"
+                      onClick={() => void handleQuickRebalance()}
+                      className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800 transition-colors"
+                    >
+                      <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+                      Rebalance 150 Units from {nominalHub.district}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => navigate('coordination')}

@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
-import { Bell, CheckCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Bell, CheckCheck, Mail } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { WorkspaceShell } from '../components/WorkspaceShell';
-import { formatTimeAgo } from '../components/SharedUi';
-import { PlatformNotification } from '../types/lifegrid';
+import { AlertBanner, formatTimeAgo } from '../components/SharedUi';
+import { lifegridFlaskApi } from '../services/lifegridApi';
+import { EmailDeliveryLogItem, PlatformNotification } from '../types/lifegrid';
 
 export const NotificationsPage: React.FC = () => {
   const {
+    user,
+    apiConfig,
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
@@ -19,6 +22,25 @@ export const NotificationsPage: React.FC = () => {
   >('all');
   const [notifError, setNotifError] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [emailLogs, setEmailLogs] = useState<EmailDeliveryLogItem[]>([]);
+  const [loadingEmailLogs, setLoadingEmailLogs] = useState(false);
+
+  const loadEmailLogs = useCallback(async () => {
+    if (apiConfig.mode !== 'live_flask' || user?.role !== 'admin') return;
+    setLoadingEmailLogs(true);
+    try {
+      const rows = await lifegridFlaskApi.notifications.listEmailLogs(apiConfig);
+      setEmailLogs(rows);
+    } catch {
+      // Non-critical admin audit log load failure handled silently
+    } finally {
+      setLoadingEmailLogs(false);
+    }
+  }, [apiConfig, user?.role]);
+
+  useEffect(() => {
+    void loadEmailLogs();
+  }, [loadEmailLogs]);
 
   const filtered = notifications.filter(
     (n) => categoryFilter === 'all' || n.category === categoryFilter
@@ -54,11 +76,11 @@ export const NotificationsPage: React.FC = () => {
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-2xl font-bold text-navy-950">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-navy-950">
               Notification Centre
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              Operational alerts, dispatch confirmations, depot threshold warnings, and API notices.
+              Operational alerts, dispatch confirmations, and depot threshold notices.
             </p>
           </div>
           <button
@@ -73,9 +95,11 @@ export const NotificationsPage: React.FC = () => {
         </div>
 
         {notifError && (
-          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-xs font-medium text-red-800">
-            {notifError}
-          </div>
+          <AlertBanner
+            tone="error"
+            message={notifError}
+            onDismiss={() => setNotifError(null)}
+          />
         )}
 
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
@@ -85,7 +109,7 @@ export const NotificationsPage: React.FC = () => {
               ['critical_alert', 'Critical'],
               ['dispatch', 'Dispatch'],
               ['resource', 'Resources'],
-              ['system', 'System & API'],
+              ['system', 'System'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -174,6 +198,86 @@ export const NotificationsPage: React.FC = () => {
             ))
           )}
         </section>
+
+        {user?.role === 'admin' && apiConfig.mode === 'live_flask' && (
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <Mail className="w-4 h-4 text-teal-700" aria-hidden="true" />
+                <div>
+                  <h2 className="font-display text-base font-bold text-navy-950">
+                    Transactional Email Delivery Audit
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Tracks Resend provider acceptance (`accepted`), failures (`failed`), and skipped development logs
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loadingEmailLogs}
+                onClick={() => void loadEmailLogs()}
+                className="text-xs font-semibold text-teal-700 hover:underline disabled:opacity-50"
+              >
+                {loadingEmailLogs ? 'Refreshing...' : 'Refresh Logs'}
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
+                    <th className="py-2.5 px-4">Event</th>
+                    <th className="py-2.5 px-4">Recipient</th>
+                    <th className="py-2.5 px-4">Reference</th>
+                    <th className="py-2.5 px-4">Provider</th>
+                    <th className="py-2.5 px-4">Status</th>
+                    <th className="py-2.5 px-4 text-right">Attempts</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {emailLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-6 px-4 text-center text-slate-500">
+                        No email delivery logs recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    emailLogs.slice(0, 15).map((row) => (
+                      <tr key={row.id}>
+                        <td className="py-2.5 px-4 font-medium text-navy-950">
+                          {row.eventType.replace(/_/g, ' ')}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600">{row.recipientEmail}</td>
+                        <td className="py-2.5 px-4 font-mono text-teal-700">
+                          {row.referenceCode || '—'}
+                        </td>
+                        <td className="py-2.5 px-4 uppercase text-slate-500">{row.provider}</td>
+                        <td className="py-2.5 px-4">
+                          <span
+                            className={`font-semibold uppercase ${
+                              row.status === 'accepted'
+                                ? 'text-emerald-700'
+                                : row.status === 'failed'
+                                ? 'text-red-700'
+                                : row.status === 'pending'
+                                ? 'text-amber-700'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                          {row.attempts}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
       </div>
     </WorkspaceShell>
   );

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Loader2, Trash2, Upload } from 'lucide-react';
-import { lifegridFlaskApi } from '../services/lifegridApi';
+import { FlaskApiError, lifegridFlaskApi } from '../services/lifegridApi';
 import { ApiConfig, MediaAsset, MediaCategory } from '../types/lifegrid';
 
 interface MediaUploadControlProps {
@@ -14,8 +14,8 @@ interface MediaUploadControlProps {
   disabled?: boolean;
   uploadLabel?: string;
   replaceLabel?: string;
-  onUploaded: (asset: MediaAsset) => void;
-  onDeleted?: () => void;
+  onUploaded: (asset: MediaAsset) => void | Promise<void>;
+  onDeleted?: () => void | Promise<void>;
   onDemoFileSelected?: (file: File) => void;
 }
 
@@ -64,25 +64,45 @@ export const MediaUploadControl: React.FC<MediaUploadControlProps> = ({
     setUploading(true);
     setProgress(0);
     try {
-      const asset = existingAssetId
-        ? await lifegridFlaskApi.media.replace(apiConfig, existingAssetId, {
+      let asset: MediaAsset;
+      let replaced = false;
+      if (existingAssetId) {
+        try {
+          asset = await lifegridFlaskApi.media.replace(apiConfig, existingAssetId, {
             file,
-            isSensitive: sensitiveChecked,
-            onProgress: (pct) => setProgress(pct),
-          })
-        : await lifegridFlaskApi.media.upload(apiConfig, {
-            file,
-            category,
-            entityType,
-            entityId,
             isSensitive: sensitiveChecked,
             onProgress: (pct) => setProgress(pct),
           });
+          replaced = true;
+        } catch (replaceErr) {
+          if (replaceErr instanceof FlaskApiError && replaceErr.status === 404) {
+            asset = await lifegridFlaskApi.media.upload(apiConfig, {
+              file,
+              category,
+              entityType,
+              entityId,
+              isSensitive: sensitiveChecked,
+              onProgress: (pct) => setProgress(pct),
+            });
+          } else {
+            throw replaceErr;
+          }
+        }
+      } else {
+        asset = await lifegridFlaskApi.media.upload(apiConfig, {
+          file,
+          category,
+          entityType,
+          entityId,
+          isSensitive: sensitiveChecked,
+          onProgress: (pct) => setProgress(pct),
+        });
+      }
       setProgress(100);
+      await onUploaded(asset);
       setStatusMessage(
-        existingAssetId ? 'Image replaced on Cloudinary.' : 'Image uploaded to Cloudinary.'
+        replaced ? 'Image replaced on Cloudinary.' : 'Image uploaded to Cloudinary.'
       );
-      onUploaded(asset);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Image upload failed.'
@@ -99,8 +119,8 @@ export const MediaUploadControl: React.FC<MediaUploadControlProps> = ({
     setUploading(true);
     try {
       await lifegridFlaskApi.media.remove(apiConfig, existingAssetId);
+      await onDeleted?.();
       setStatusMessage('Image removed.');
-      onDeleted?.();
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Failed to delete image.'
@@ -167,19 +187,19 @@ export const MediaUploadControl: React.FC<MediaUploadControlProps> = ({
               style={{ width: `${progress}%` }}
             />
           </div>
-          <p className="text-[11px] text-slate-500 tabular-nums">Uploading... {progress}%</p>
+          <p className="text-xs text-slate-500 tabular-nums">Uploading... {progress}%</p>
         </div>
       )}
 
       {statusMessage && !uploading && (
-        <p className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700">
+        <p className="inline-flex items-center gap-1 text-xs font-medium text-teal-700">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           {statusMessage}
         </p>
       )}
 
       {errorMessage && (
-        <p className="text-[11px] font-medium text-red-700">{errorMessage}</p>
+        <p className="text-xs font-medium text-red-700">{errorMessage}</p>
       )}
     </div>
   );
