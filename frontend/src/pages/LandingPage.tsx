@@ -104,27 +104,36 @@ export const LandingPage: React.FC = () => {
       </header>
 
       <main>
-        <section className="relative isolate bg-navy-950">
-          <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_15%_15%,rgba(20,184,166,0.18),transparent_38%),linear-gradient(115deg,#071324_0%,#0b1f3a_58%,#102b46_100%)]" />
-          <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-12 lg:px-8 lg:py-24">
-            <div className="lg:col-span-6">
-              <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-teal-300/20 bg-teal-300/10 px-3.5 py-2 text-xs font-semibold tracking-wide text-teal-200">
-                <span className="h-2 w-2 rounded-full bg-teal-300" />
+        <section className="relative isolate flex min-h-[620px] items-center overflow-hidden bg-navy-950 sm:min-h-[700px] lg:min-h-[760px]">
+          <div className="absolute inset-0 -z-20">
+            <ResilientImage
+              src={DEMO_IMAGES.heroCommand}
+              alt=""
+              aria-hidden="true"
+              className="h-full w-full object-cover object-center"
+            />
+          </div>
+          <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(5,16,31,0.94)_0%,rgba(5,20,39,0.82)_48%,rgba(5,20,39,0.42)_100%)]" />
+          <div className="absolute inset-0 -z-10 bg-[linear-gradient(0deg,rgba(5,16,31,0.65)_0%,transparent_45%,rgba(5,16,31,0.18)_100%)]" />
+          <div className="pointer-events-none absolute inset-0 -z-10 opacity-[0.12] [background-image:linear-gradient(rgba(255,255,255,0.28)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.28)_1px,transparent_1px)] [background-size:54px_54px]" />
+          <div className="mx-auto w-full max-w-7xl px-4 py-24 sm:px-6 sm:py-28 lg:px-8 lg:py-32">
+            <div className="max-w-3xl">
+              <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-teal-300/25 bg-teal-300/10 px-4 py-2 text-xs font-semibold tracking-wide text-teal-100 shadow-lg shadow-black/10 backdrop-blur-sm">
+                <span className="h-2 w-2 rounded-full bg-teal-300 shadow-[0_0_12px_rgba(94,234,212,0.9)]" />
                 A community-first emergency coordination platform
               </div>
-              <h1 className="max-w-2xl font-display text-[clamp(2.65rem,5.4vw,4.6rem)] font-extrabold leading-[1.04] tracking-[-0.045em] text-white">
+              <h1 className="max-w-3xl font-display text-[clamp(2.8rem,6.3vw,5.7rem)] font-extrabold leading-[1.02] tracking-[-0.05em] text-white">
                 When every moment matters, <span className="text-teal-300">coordinate together.</span>
               </h1>
-              <p className="mt-6 max-w-xl text-base leading-8 text-slate-300 sm:text-lg">
+              <p className="mt-7 max-w-2xl text-base leading-8 text-slate-200 sm:text-lg sm:leading-9">
                 LIFEGRID helps citizens, volunteers and response teams bring incident reports,
                 local resources and field coordination into one shared workspace.
               </p>
-
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                 <button
                   type="button"
                   onClick={() => navigate('auth')}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-400 px-6 py-3.5 text-sm font-bold text-navy-950 shadow-xl shadow-teal-950/20 transition-all hover:-translate-y-0.5 hover:bg-teal-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-navy-950"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-400 px-6 py-3.5 text-sm font-bold text-navy-950 shadow-xl shadow-black/20 transition-all hover:-translate-y-0.5 hover:bg-teal-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-navy-950"
                 >
                   Enter LIFEGRID
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -132,47 +141,16 @@ export const LandingPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => loginWithDemoRole('admin', 'map')}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/30 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white shadow-lg backdrop-blur-sm transition-colors hover:bg-white/20"
                 >
                   <MapPin className="h-4 w-4 text-teal-300" aria-hidden="true" />
                   Explore demo workspace
                 </button>
               </div>
-
-              <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs font-medium text-slate-300">
+              <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs font-medium text-slate-200">
                 <span className="inline-flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-teal-300" /> Human-reviewed reports</span>
                 <span className="inline-flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-teal-300" /> Role-based coordination</span>
                 <span className="inline-flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-teal-300" /> Kannada + English</span>
-              </div>
-            </div>
-
-            <div className="relative lg:col-span-6">
-              <div className="absolute -inset-4 rounded-[2rem] bg-teal-400/10 blur-2xl" />
-              <div className="relative overflow-hidden rounded-[1.6rem] border border-white/15 bg-navy-900 shadow-2xl shadow-black/30">
-                <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-300">LIFEGRID workspace</p>
-                    <p className="mt-1 text-sm font-semibold text-white">Shared situational overview</p>
-                  </div>
-                  <span className="rounded-full border border-amber-300/25 bg-amber-300/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-200">Illustrative preview</span>
-                </div>
-                <div className="relative h-[280px] sm:h-[350px]">
-                  <ResilientImage
-                    src={DEMO_IMAGES.heroCommand}
-                    alt="Emergency coordination team reviewing incident information together"
-                    className="h-full w-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-navy-950/10 to-transparent" />
-                  <div className="absolute inset-x-0 bottom-0 p-5 sm:p-7">
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-teal-200">One coordinated picture</p>
-                    <p className="mt-2 max-w-md font-display text-xl font-bold leading-snug text-white sm:text-2xl">Connect reports, people and available relief resources.</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 divide-x divide-white/10 bg-white/[0.04]">
-                  <div className="p-4"><Users className="h-4 w-4 text-teal-300" /><p className="mt-2 text-xs font-semibold text-white">Citizens</p><p className="mt-1 text-[10px] text-slate-400">Report needs</p></div>
-                  <div className="p-4"><ShieldCheck className="h-4 w-4 text-teal-300" /><p className="mt-2 text-xs font-semibold text-white">Responders</p><p className="mt-1 text-[10px] text-slate-400">Verify & act</p></div>
-                  <div className="p-4"><Database className="h-4 w-4 text-teal-300" /><p className="mt-2 text-xs font-semibold text-white">Resources</p><p className="mt-1 text-[10px] text-slate-400">Coordinate supply</p></div>
-                </div>
               </div>
             </div>
           </div>
