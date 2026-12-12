@@ -124,6 +124,35 @@ interface AppContextValue {
   markAllNotificationsRead: () => Promise<void>;
 }
 
+const DEMO_WORKSPACE_STORAGE_KEY = 'lifegrid_demo_workspace_v1';
+
+interface StoredDemoWorkspace {
+  incidents: Incident[];
+  volunteers: VolunteerUnit[];
+  supplyHubs: SupplyHub[];
+  reliefGaps: ReliefGapZone[];
+  notifications: PlatformNotification[];
+  resourceRequests: ResourceRequest[];
+  selectedIncidentId: string | null;
+}
+
+function readDemoWorkspace(): Partial<StoredDemoWorkspace> {
+  try {
+    const raw = localStorage.getItem(DEMO_WORKSPACE_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<StoredDemoWorkspace>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistDemoWorkspace(workspace: StoredDemoWorkspace): void {
+  try {
+    localStorage.setItem(DEMO_WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+  } catch {
+    // Keep demo workflows usable if browser storage is unavailable or full.
+  }
+}
+
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -138,25 +167,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
-  const [incidents, setIncidents] = useState<Incident[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS : []
-  );
-  const [volunteers, setVolunteers] = useState<VolunteerUnit[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_VOLUNTEERS : []
-  );
-  const [supplyHubs, setSupplyHubs] = useState<SupplyHub[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_SUPPLY_HUBS : []
-  );
-  const [reliefGaps, setReliefGaps] = useState<ReliefGapZone[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_RELIEF_GAPS : []
-  );
-  const [notifications, setNotifications] = useState<PlatformNotification[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_NOTIFICATIONS : []
-  );
-  const [resourceRequests, setResourceRequests] = useState<ResourceRequest[]>([]);
-  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS[0]?.id ?? null : null
-  );
+  const [incidents, setIncidents] = useState<Incident[]>(() => getStoredApiConfig().mode === 'demo' ? readDemoWorkspace().incidents ?? DEMO_INCIDENTS : []);
+  const [volunteers, setVolunteers] = useState<VolunteerUnit[]>(() => getStoredApiConfig().mode === 'demo' ? readDemoWorkspace().volunteers ?? DEMO_VOLUNTEERS : []);
+  const [supplyHubs, setSupplyHubs] = useState<SupplyHub[]>(() => getStoredApiConfig().mode === 'demo' ? readDemoWorkspace().supplyHubs ?? DEMO_SUPPLY_HUBS : []);
+  const [reliefGaps, setReliefGaps] = useState<ReliefGapZone[]>(() => getStoredApiConfig().mode === 'demo' ? readDemoWorkspace().reliefGaps ?? DEMO_RELIEF_GAPS : []);
+  const [notifications, setNotifications] = useState<PlatformNotification[]>(() => getStoredApiConfig().mode === 'demo' ? readDemoWorkspace().notifications ?? DEMO_NOTIFICATIONS : []);
+  const [resourceRequests, setResourceRequests] = useState<ResourceRequest[]>(() => getStoredApiConfig().mode === 'demo' ? readDemoWorkspace().resourceRequests ?? [] : []);
+  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(() => getStoredApiConfig().mode === 'demo' ? readDemoWorkspace().selectedIncidentId ?? DEMO_INCIDENTS[0]?.id ?? null : null);
+
+  // Persist demo-only actions across refreshes in this browser. Live data stays server-backed.
+  useEffect(() => {
+    if (apiConfig.mode !== 'demo') return;
+    persistDemoWorkspace({ incidents, volunteers, supplyHubs, reliefGaps, notifications, resourceRequests, selectedIncidentId });
+  }, [apiConfig.mode, incidents, volunteers, supplyHubs, reliefGaps, notifications, resourceRequests, selectedIncidentId]);
 
   const navigate = useCallback((nextPage: AppPage) => {
     setPage(nextPage);
