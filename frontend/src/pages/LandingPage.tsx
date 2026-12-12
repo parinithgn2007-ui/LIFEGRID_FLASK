@@ -86,7 +86,7 @@ export const LandingPage: React.FC = () => {
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => loginWithDemoRole('admin', 'map')}
+              onClick={() => loginWithDemoRole('admin')}
               className="hidden rounded-xl px-4 py-2.5 text-sm font-semibold text-navy-900 transition-colors hover:bg-slate-100 sm:inline-flex"
             >
               Explore demo
