@@ -1,4 +1,5 @@
 from app.models.incident import Incident, IncidentTimelineEntry
+from app.models.media import MediaAsset
 from app.models.notification import Notification
 from app.models.relief_gap import ReliefGapZone
 from app.models.resource import (
@@ -15,6 +16,7 @@ __all__ = [
     "VolunteerProfile",
     "Incident",
     "IncidentTimelineEntry",
+    "MediaAsset",
     "SupplyHub",
     "SupplyItem",
     "ResourceRequest",

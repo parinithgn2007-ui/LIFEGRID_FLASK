@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ClipboardList, Package, Send, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { MediaUploadControl } from '../components/MediaUploadControl';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 import { IncidentSeverity } from '../types/lifegrid';
 
@@ -465,6 +466,26 @@ export const CoordinationPage: React.FC = () => {
                   {isAdmin ? 'Authorize Supply Dispatch' : 'Admin Approval Required'}
                 </button>
               </form>
+
+              {isAdmin && selectedHub && apiConfig.mode === 'live_flask' && (
+                <div className="mt-5 pt-4 border-t border-slate-100 space-y-2">
+                  <p className="text-xs font-semibold text-navy-900">
+                    Depot Inspection Photo (<span className="font-mono">resources/</span>)
+                  </p>
+                  <MediaUploadControl
+                    apiConfig={apiConfig}
+                    category="resources"
+                    entityType="resource"
+                    entityId={selectedHub.id}
+                    uploadLabel="Upload Depot Photo"
+                    onUploaded={(asset) =>
+                      setFeedback(
+                        `Uploaded depot verification image (${asset.originalFilename}) for ${selectedHub.name}.`
+                      )
+                    }
+                  />
+                </div>
+              )}
             </aside>
           </div>
         ) : (

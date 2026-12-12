@@ -19,6 +19,13 @@ from app.services.incident_service import (
     update_incident_status,
     verify_incident,
 )
+from app.services.media_service import (
+    delete_media_asset,
+    get_media_asset,
+    list_media_assets,
+    replace_media_asset,
+    upload_media_asset,
+)
 from app.services.notification_service import (
     list_notifications_for_user,
     mark_all_notifications_read,

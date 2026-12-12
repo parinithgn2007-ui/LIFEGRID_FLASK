@@ -35,6 +35,34 @@ export type IncidentCategory =
   | 'structural_damage'
   | 'supply_shortage';
 
+export type MediaCategory =
+  | 'profiles'
+  | 'incidents'
+  | 'volunteers'
+  | 'resources'
+  | 'admin-uploads'
+  | 'other-uploads';
+
+export interface MediaAsset {
+  id: string;
+  ownerId: string;
+  category: MediaCategory;
+  folder: string;
+  publicId: string;
+  secureUrl: string;
+  resourceType: string;
+  mimeType: string;
+  originalFilename: string;
+  bytesSize: number;
+  width?: number | null;
+  height?: number | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  isSensitive: boolean;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
 export interface UserProfile {
   id: string;
   fullName: string;
@@ -47,6 +75,8 @@ export interface UserProfile {
   badgeNumber?: string;
   skills?: string[];
   availability?: 'available' | 'on_mission' | 'off_duty';
+  avatarUrl?: string;
+  avatarAssetId?: string;
   isDemoUser?: boolean;
 }
 
@@ -84,6 +114,9 @@ export interface Incident {
   assignedVolunteerId?: string;
   assignedUnitName?: string;
   imageUrl?: string;
+  imageAssetId?: string;
+  isSensitiveMedia?: boolean;
+  mediaRestricted?: boolean;
   aiConfidence?: number;
   duplicateClusterId?: string;
   timeline: IncidentTimelineEntry[];

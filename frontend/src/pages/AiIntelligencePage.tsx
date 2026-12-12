@@ -443,6 +443,18 @@ export const AiIntelligencePage: React.FC = () => {
     setBusy(true);
     setModuleError(null);
     try {
+      let imageUrl: string | undefined = selectedFile ? undefined : selectedImageUrl;
+      let imageAssetId: string | undefined;
+
+      if (apiConfig.mode === 'live_flask' && selectedFile) {
+        const uploaded = await lifegridFlaskApi.media.upload(apiConfig, {
+          file: selectedFile,
+          category: 'incidents',
+        });
+        imageUrl = uploaded.secureUrl;
+        imageAssetId = uploaded.id;
+      }
+
       const created = await createIncident({
         title: `Photo-assisted ${formatCategoryLabel(imageAnalysis.suggestedCategory)} report`,
         description: imageAnalysis.draftDescription,
@@ -456,7 +468,8 @@ export const AiIntelligencePage: React.FC = () => {
         reportedBy: user?.fullName || 'Coordinator',
         reporterPhone: user?.phone || '+91 98450 41209',
         affectedPeople: 45,
-        imageUrl: selectedFile ? undefined : selectedImageUrl,
+        imageUrl,
+        imageAssetId,
       });
       setDraftSavedNotice(`Created incident ${created.referenceCode} from photo analysis.`);
     } catch (err) {

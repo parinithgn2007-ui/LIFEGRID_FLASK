@@ -24,6 +24,8 @@ class User(db.Model):
     badge_number = db.Column(db.String(64), nullable=True)
     skills = db.Column(db.JSON, nullable=True)
     availability = db.Column(db.String(32), nullable=True)
+    avatar_url = db.Column(db.String(512), nullable=True)
+    avatar_asset_id = db.Column(db.String(64), nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = db.Column(
@@ -53,4 +55,8 @@ class User(db.Model):
             data["skills"] = self.skills
         if self.availability:
             data["availability"] = self.availability
+        if self.avatar_url:
+            data["avatarUrl"] = self.avatar_url
+        if self.avatar_asset_id:
+            data["avatarAssetId"] = self.avatar_asset_id
         return data

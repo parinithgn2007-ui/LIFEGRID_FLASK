@@ -8,13 +8,16 @@ import {
   User,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { MediaUploadControl } from '../components/MediaUploadControl';
 import { WorkspaceShell } from '../components/WorkspaceShell';
+import { ResilientImage } from '../components/SharedUi';
 import { UserRole, ViewStateOverride } from '../types/lifegrid';
 
 export const ProfileSettingsPage: React.FC = () => {
   const {
     user,
     updateCurrentUser,
+    refreshCurrentUser,
     loginWithDemoRole,
     apiConfig,
     updateApiConfig,
@@ -110,6 +113,66 @@ export const ProfileSettingsPage: React.FC = () => {
                 Responder / Citizen Profile
               </h2>
             </div>
+
+            {user && (
+              <div className="mt-5 p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="w-16 h-16 rounded-full overflow-hidden border border-slate-200 bg-navy-900 text-white flex items-center justify-center shrink-0 font-display font-bold text-lg">
+                  {user.avatarUrl ? (
+                    <ResilientImage
+                      src={user.avatarUrl}
+                      alt={user.fullName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    user.fullName
+                      .split(' ')
+                      .map((p) => p[0])
+                      .slice(0, 2)
+                      .join('')
+                      .toUpperCase()
+                  )}
+                </div>
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div>
+                    <p className="text-xs font-semibold text-navy-950">Profile Photograph</p>
+                    <p className="text-[11px] text-slate-500">
+                      Stored in Cloudinary under{' '}
+                      <span className="font-mono">
+                        {user.role === 'volunteer' ? 'volunteers/' : 'profiles/'}
+                      </span>
+                    </p>
+                  </div>
+                  <MediaUploadControl
+                    apiConfig={apiConfig}
+                    category={user.role === 'volunteer' ? 'volunteers' : 'profiles'}
+                    entityType="profile"
+                    entityId={user.id}
+                    existingAssetId={user.avatarAssetId}
+                    uploadLabel="Upload Avatar"
+                    replaceLabel="Replace Avatar"
+                    onUploaded={(asset) => {
+                      if (apiConfig.mode === 'live_flask') {
+                        void refreshCurrentUser();
+                      } else {
+                        void updateCurrentUser({ avatarUrl: asset.secureUrl });
+                      }
+                    }}
+                    onDeleted={() => {
+                      void refreshCurrentUser();
+                    }}
+                    onDemoFileSelected={(file) => {
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          void updateCurrentUser({ avatarUrl: reader.result });
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             <form onSubmit={handleSaveProfile} className="mt-5 space-y-4 text-xs">
               {profileError && (

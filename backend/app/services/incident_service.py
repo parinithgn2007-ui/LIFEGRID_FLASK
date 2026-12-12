@@ -3,6 +3,7 @@ from app.extensions import db
 from app.models import (
     Incident,
     IncidentTimelineEntry,
+    MediaAsset,
     Notification,
     ReliefGapZone,
     SupplyHub,
@@ -38,6 +39,7 @@ def list_incidents(
     verification_status: str | None = None,
     category: str | None = None,
     severity: str | None = None,
+    viewer: User | None = None,
 ) -> list[dict]:
     query = Incident.query
     if district:
@@ -54,7 +56,7 @@ def list_incidents(
         query = query.filter(Incident.severity == severity.strip().lower())
 
     rows = query.order_by(Incident.reported_at.desc()).all()
-    return [row.to_dict() for row in rows]
+    return [row.to_dict(viewer=viewer) for row in rows]
 
 
 def get_incident_by_id(incident_id: str) -> Incident:
@@ -110,6 +112,36 @@ def create_incident(user: User, payload: dict) -> dict:
     reported_by = (payload.get("reportedBy") or user.full_name).strip()
     reporter_phone = (payload.get("reporterPhone") or user.phone).strip()
 
+    image_asset_id = (payload.get("imageAssetId") or "").strip() or None
+    raw_image_url = (payload.get("imageUrl") or "").strip() or None
+    is_sensitive_media = bool(payload.get("isSensitiveMedia", False))
+    linked_asset: MediaAsset | None = None
+
+    if image_asset_id:
+        linked_asset = db.session.get(MediaAsset, image_asset_id)
+        if not linked_asset:
+            raise ApiError("Referenced media asset not found.", 404, "not_found")
+        if user.role != "admin" and linked_asset.owner_id != user.id:
+            raise ApiError("You cannot attach another user's media asset.", 403, "forbidden")
+        raw_image_url = linked_asset.secure_url
+        if "isSensitiveMedia" not in payload:
+            is_sensitive_media = linked_asset.is_sensitive
+    elif raw_image_url:
+        matched_asset = MediaAsset.query.filter_by(secure_url=raw_image_url).first()
+        if matched_asset:
+            if user.role != "admin" and matched_asset.owner_id != user.id:
+                raise ApiError("You cannot attach another user's media asset.", 403, "forbidden")
+            linked_asset = matched_asset
+            image_asset_id = matched_asset.id
+            if "isSensitiveMedia" not in payload:
+                is_sensitive_media = matched_asset.is_sensitive
+        elif not (raw_image_url.startswith("/src/assets/") or raw_image_url.startswith("assets/")):
+            raise ApiError(
+                "Arbitrary external image URLs are not permitted. Upload photos through /api/v1/media/upload.",
+                400,
+                "validation_error",
+            )
+
     incident = Incident(
         reference_code=_generate_reference_code(),
         title=title,
@@ -128,10 +160,17 @@ def create_incident(user: User, payload: dict) -> dict:
         reported_by=reported_by,
         reporter_phone=reporter_phone,
         affected_people=affected_people,
-        image_url=payload.get("imageUrl") or None,
+        image_url=raw_image_url,
+        image_asset_id=image_asset_id,
+        is_sensitive_media=is_sensitive_media,
     )
     db.session.add(incident)
     db.session.flush()
+
+    if linked_asset:
+        linked_asset.entity_type = "incident"
+        linked_asset.entity_id = incident.id
+        linked_asset.is_sensitive = is_sensitive_media
 
     db.session.add(
         IncidentTimelineEntry(
@@ -154,7 +193,7 @@ def create_incident(user: User, payload: dict) -> dict:
     )
 
     db.session.commit()
-    return incident.to_dict()
+    return incident.to_dict(viewer=user)
 
 
 def verify_incident(admin_user: User, incident_id: str, payload: dict) -> dict:
@@ -218,7 +257,7 @@ def verify_incident(admin_user: User, incident_id: str, payload: dict) -> dict:
         )
 
     db.session.commit()
-    return incident.to_dict()
+    return incident.to_dict(viewer=admin_user)
 
 
 def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
@@ -325,7 +364,7 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
         )
 
     db.session.commit()
-    return incident.to_dict()
+    return incident.to_dict(viewer=user)
 
 
 def get_incident_timeline(incident_id: str) -> list[dict]:
@@ -333,7 +372,11 @@ def get_incident_timeline(incident_id: str) -> list[dict]:
     return [entry.to_dict() for entry in incident.timeline]
 
 
-def get_incident_map_data(district: str | None = None, status: str | None = None) -> dict:
+def get_incident_map_data(
+    district: str | None = None,
+    status: str | None = None,
+    viewer: User | None = None,
+) -> dict:
     inc_query = Incident.query
     vol_query = VolunteerProfile.query
     hub_query = SupplyHub.query
@@ -350,7 +393,9 @@ def get_incident_map_data(district: str | None = None, status: str | None = None
         inc_query = inc_query.filter(Incident.status == status.strip().lower())
 
     return {
-        "incidents": [i.to_dict() for i in inc_query.order_by(Incident.reported_at.desc()).all()],
+        "incidents": [
+            i.to_dict(viewer=viewer) for i in inc_query.order_by(Incident.reported_at.desc()).all()
+        ],
         "volunteers": [v.to_dict() for v in vol_query.all()],
         "supplyHubs": [h.to_dict() for h in hub_query.all()],
         "reliefGaps": [g.to_dict() for g in gap_query.all()],

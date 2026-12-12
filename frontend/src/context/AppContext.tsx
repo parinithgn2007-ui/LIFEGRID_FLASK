@@ -68,6 +68,7 @@ interface AppContextValue {
   }) => Promise<void>;
   logout: () => void;
   updateCurrentUser: (patch: Partial<UserProfile>) => Promise<void>;
+  refreshCurrentUser: () => Promise<void>;
 
   // API configuration & sync
   updateApiConfig: (next: Partial<ApiConfig>) => void;
@@ -437,6 +438,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [apiConfig]
   );
+
+  const refreshCurrentUser = useCallback(async () => {
+    if (apiConfig.mode !== 'live_flask' || !getStoredAuthToken()) return;
+    const profile = await lifegridFlaskApi.auth.me(apiConfig);
+    setUser(profile);
+  }, [apiConfig]);
 
   const createIncident = useCallback(
     async (
@@ -838,6 +845,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         registerViaFlask,
         logout,
         updateCurrentUser,
+        refreshCurrentUser,
         updateApiConfig,
         switchDataMode,
         testFlaskHealth,

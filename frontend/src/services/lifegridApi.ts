@@ -12,6 +12,8 @@ import {
   Incident,
   IncidentSeverity,
   IncidentStatus,
+  MediaAsset,
+  MediaCategory,
   PlatformNotification,
   ReliefGapZone,
   ResourceRequest,
@@ -155,6 +157,76 @@ async function requestFlask<T>(
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+function uploadWithProgress<T>(
+  config: ApiConfig,
+  endpoint: string,
+  method: 'POST' | 'PUT',
+  formData: FormData,
+  onProgress?: (percent: number) => void
+): Promise<T> {
+  const cleanBase = config.baseUrl.replace(/\/+$/, '');
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${cleanBase}${cleanEndpoint}`;
+  const token = getStoredAuthToken();
+
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url, true);
+    xhr.timeout = Math.max(config.timeoutMs, 30000);
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as T);
+        } catch {
+          reject(new FlaskApiError('Invalid JSON response from media endpoint.', cleanEndpoint, xhr.status));
+        }
+        return;
+      }
+
+      let detail = `HTTP ${xhr.status} ${xhr.statusText}`;
+      try {
+        const body = JSON.parse(xhr.responseText);
+        if (body?.message || body?.error) {
+          detail = body.message || body.error;
+        }
+      } catch {
+        // Keep HTTP status message
+      }
+      reject(new FlaskApiError(detail, cleanEndpoint, xhr.status));
+    };
+
+    xhr.onerror = () => {
+      reject(
+        new FlaskApiError(
+          `Unable to upload media to Flask backend at ${url}.`,
+          cleanEndpoint
+        )
+      );
+    };
+
+    xhr.ontimeout = () => {
+      reject(
+        new FlaskApiError(
+          `Media upload timed out waiting for Flask API at ${url}.`,
+          cleanEndpoint
+        )
+      );
+    };
+
+    xhr.send(formData);
+  });
 }
 
 /**
@@ -389,6 +461,74 @@ export const lifegridFlaskApi = {
     markAllRead(config: ApiConfig) {
       return requestFlask<{ updatedCount: number }>(config, '/notifications/read-all', {
         method: 'PATCH',
+      });
+    },
+  },
+
+  media: {
+    list(
+      config: ApiConfig,
+      params?: { category?: MediaCategory; entityType?: string; entityId?: string }
+    ) {
+      const qs = new URLSearchParams();
+      if (params?.category) qs.set('category', params.category);
+      if (params?.entityType) qs.set('entityType', params.entityType);
+      if (params?.entityId) qs.set('entityId', params.entityId);
+      const query = qs.toString() ? `?${qs.toString()}` : '';
+      return requestFlask<MediaAsset[]>(config, `/media${query}`, { method: 'GET' });
+    },
+    upload(
+      config: ApiConfig,
+      payload: {
+        file: File;
+        category: MediaCategory;
+        entityType?: string;
+        entityId?: string;
+        isSensitive?: boolean;
+        onProgress?: (percent: number) => void;
+      }
+    ) {
+      const fd = new FormData();
+      fd.append('image', payload.file);
+      fd.append('category', payload.category);
+      if (payload.entityType) fd.append('entityType', payload.entityType);
+      if (payload.entityId) fd.append('entityId', payload.entityId);
+      if (payload.isSensitive !== undefined) {
+        fd.append('isSensitive', String(payload.isSensitive));
+      }
+      return uploadWithProgress<MediaAsset>(
+        config,
+        '/media/upload',
+        'POST',
+        fd,
+        payload.onProgress
+      );
+    },
+    replace(
+      config: ApiConfig,
+      assetId: string,
+      payload: {
+        file: File;
+        isSensitive?: boolean;
+        onProgress?: (percent: number) => void;
+      }
+    ) {
+      const fd = new FormData();
+      fd.append('image', payload.file);
+      if (payload.isSensitive !== undefined) {
+        fd.append('isSensitive', String(payload.isSensitive));
+      }
+      return uploadWithProgress<MediaAsset>(
+        config,
+        `/media/${assetId}`,
+        'PUT',
+        fd,
+        payload.onProgress
+      );
+    },
+    remove(config: ApiConfig, assetId: string) {
+      return requestFlask<{ deleted: boolean; id: string }>(config, `/media/${assetId}`, {
+        method: 'DELETE',
       });
     },
   },

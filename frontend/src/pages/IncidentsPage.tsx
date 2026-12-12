@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEMO_IMAGES } from '../data/demoData';
+import { MediaUploadControl } from '../components/MediaUploadControl';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 import {
   ResilientImage,
@@ -42,6 +43,7 @@ export const IncidentsPage: React.FC = () => {
     createIncident,
     verifyIncident,
     updateIncidentStatus,
+    refreshWorkspaceData,
     navigate,
   } = useApp();
 
@@ -64,6 +66,8 @@ export const IncidentsPage: React.FC = () => {
   const [attachedPhotoPreview, setAttachedPhotoPreview] = useState<string | undefined>(
     undefined
   );
+  const [attachedAssetId, setAttachedAssetId] = useState<string | undefined>(undefined);
+  const [attachedSensitive, setAttachedSensitive] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -84,13 +88,7 @@ export const IncidentsPage: React.FC = () => {
   const activeIncident =
     incidents.find((i) => i.id === selectedIncidentId) || filteredIncidents[0] || null;
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setFormError('Attached photo must be 5 MB or smaller.');
-      return;
-    }
+  const handleDemoFileSelected = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -176,12 +174,16 @@ export const IncidentsPage: React.FC = () => {
         reporterPhone: user?.phone || '+91 98450 00000',
         affectedPeople: Math.max(1, Number(affectedPeople) || 1),
         imageUrl: attachedPhotoPreview,
+        imageAssetId: attachedAssetId,
+        isSensitiveMedia: attachedSensitive,
       });
       setTitle('');
       setDescription('');
       setWard('');
       setAddress('');
       setAttachedPhotoPreview(undefined);
+      setAttachedAssetId(undefined);
+      setAttachedSensitive(false);
       setShowCreateForm(false);
       setActionNotice(`Submitted incident ${created.referenceCode}.`);
     } catch (err) {
@@ -452,20 +454,31 @@ export const IncidentsPage: React.FC = () => {
                       </div>
                     )}
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <label className="cursor-pointer px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-100">
-                      Upload Photo
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePhotoUpload}
-                        className="hidden"
-                      />
-                    </label>
+                  <div className="mt-3 space-y-2">
+                    <MediaUploadControl
+                      apiConfig={apiConfig}
+                      category="incidents"
+                      existingAssetId={attachedAssetId}
+                      allowSensitiveToggle
+                      onUploaded={(asset) => {
+                        setAttachedAssetId(asset.id);
+                        setAttachedPhotoPreview(asset.secureUrl);
+                        setAttachedSensitive(asset.isSensitive);
+                      }}
+                      onDeleted={() => {
+                        setAttachedAssetId(undefined);
+                        setAttachedPhotoPreview(undefined);
+                        setAttachedSensitive(false);
+                      }}
+                      onDemoFileSelected={handleDemoFileSelected}
+                    />
                     <button
                       type="button"
-                      onClick={() => setAttachedPhotoPreview(DEMO_IMAGES.roadblockIncident)}
-                      className="px-3 py-1.5 text-xs font-medium text-teal-700 hover:underline"
+                      onClick={() => {
+                        setAttachedAssetId(undefined);
+                        setAttachedPhotoPreview(DEMO_IMAGES.roadblockIncident);
+                      }}
+                      className="text-xs font-medium text-teal-700 hover:underline"
                     >
                       Use Sample Photo
                     </button>
@@ -562,14 +575,39 @@ export const IncidentsPage: React.FC = () => {
                   </p>
                 </div>
 
-                {activeIncident.imageUrl && (
-                  <div className="aspect-[4/3] rounded-lg overflow-hidden border border-slate-200">
-                    <ResilientImage
-                      src={activeIncident.imageUrl}
-                      alt={activeIncident.title}
-                    />
+                {activeIncident.mediaRestricted ? (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                    Sensitive incident photograph restricted to the reporting citizen, assigned responder, and administrators.
                   </div>
-                )}
+                ) : activeIncident.imageUrl ? (
+                  <div className="space-y-2">
+                    <div className="aspect-[4/3] rounded-lg overflow-hidden border border-slate-200">
+                      <ResilientImage
+                        src={activeIncident.imageUrl}
+                        alt={activeIncident.title}
+                      />
+                    </div>
+                    {apiConfig.mode === 'live_flask' &&
+                      activeIncident.imageAssetId &&
+                      (user?.role === 'admin' || activeIncident.reportedBy === user?.fullName) && (
+                        <MediaUploadControl
+                          apiConfig={apiConfig}
+                          category="incidents"
+                          entityType="incident"
+                          entityId={activeIncident.id}
+                          existingAssetId={activeIncident.imageAssetId}
+                          isSensitive={Boolean(activeIncident.isSensitiveMedia)}
+                          allowSensitiveToggle
+                          onUploaded={() => {
+                            void refreshWorkspaceData();
+                          }}
+                          onDeleted={() => {
+                            void refreshWorkspaceData();
+                          }}
+                        />
+                      )}
+                  </div>
+                ) : null}
 
                 <div className="space-y-2 text-xs text-slate-700">
                   <p className="leading-relaxed">{activeIncident.description}</p>

@@ -39,6 +39,8 @@ class Incident(db.Model):
     )
     assigned_unit_name = db.Column(db.String(160), nullable=True)
     image_url = db.Column(db.Text(16_000_000), nullable=True)
+    image_asset_id = db.Column(db.String(64), nullable=True, index=True)
+    is_sensitive_media = db.Column(db.Boolean, nullable=False, default=False)
     ai_confidence = db.Column(db.Integer, nullable=True)
     duplicate_cluster_id = db.Column(db.String(64), nullable=True)
 
@@ -55,7 +57,22 @@ class Incident(db.Model):
         order_by="IncidentTimelineEntry.timestamp.asc()",
     )
 
-    def to_dict(self) -> dict:
+    def can_view_sensitive_media(self, viewer) -> bool:
+        if not self.is_sensitive_media:
+            return True
+        if viewer is None:
+            return False
+        if viewer.role == "admin" or self.reporter_id == viewer.id:
+            return True
+        if self.assigned_volunteer_id:
+            from app.models.volunteer import VolunteerProfile
+
+            vol = db.session.get(VolunteerProfile, self.assigned_volunteer_id)
+            if vol and vol.user_id == viewer.id:
+                return True
+        return False
+
+    def to_dict(self, viewer=None) -> dict:
         data = {
             "id": self.id,
             "referenceCode": self.reference_code,
@@ -75,6 +92,7 @@ class Incident(db.Model):
             "reportedAt": self.reported_at.isoformat() if self.reported_at else None,
             "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
             "affectedPeople": self.affected_people,
+            "isSensitiveMedia": self.is_sensitive_media,
             "timeline": [entry.to_dict() for entry in self.timeline],
         }
         if self.kannada_summary:
@@ -89,8 +107,13 @@ class Incident(db.Model):
             data["assignedVolunteerId"] = self.assigned_volunteer_id
         if self.assigned_unit_name:
             data["assignedUnitName"] = self.assigned_unit_name
-        if self.image_url:
-            data["imageUrl"] = self.image_url
+        if self.can_view_sensitive_media(viewer):
+            if self.image_url:
+                data["imageUrl"] = self.image_url
+            if self.image_asset_id:
+                data["imageAssetId"] = self.image_asset_id
+        elif self.image_url or self.image_asset_id:
+            data["mediaRestricted"] = True
         if self.ai_confidence is not None:
             data["aiConfidence"] = self.ai_confidence
         if self.duplicate_cluster_id:
