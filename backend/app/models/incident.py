@@ -1,0 +1,123 @@
+import uuid
+
+from app.extensions import db
+from app.models.user import utcnow
+
+
+class Incident(db.Model):
+    __tablename__ = "incidents"
+
+    id = db.Column(db.String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
+    reference_code = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    title = db.Column(db.String(255), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    kannada_summary = db.Column(db.Text, nullable=True)
+    category = db.Column(db.String(40), nullable=False, index=True)
+    severity = db.Column(db.String(20), nullable=False, index=True)
+    status = db.Column(db.String(20), nullable=False, default="reported", index=True)
+
+    verification_status = db.Column(
+        db.String(20), nullable=False, default="pending", index=True
+    )
+    verified_by_id = db.Column(db.String(64), db.ForeignKey("users.id"), nullable=True)
+    verified_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    verification_note = db.Column(db.Text, nullable=True)
+
+    district = db.Column(db.String(100), nullable=False, index=True)
+    ward = db.Column(db.String(120), nullable=False)
+    address = db.Column(db.String(255), nullable=False)
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
+
+    reporter_id = db.Column(db.String(64), db.ForeignKey("users.id"), nullable=True, index=True)
+    reported_by = db.Column(db.String(120), nullable=False)
+    reporter_phone = db.Column(db.String(32), nullable=False)
+    affected_people = db.Column(db.Integer, nullable=False, default=1)
+
+    assigned_volunteer_id = db.Column(
+        db.String(64), db.ForeignKey("volunteers.id"), nullable=True, index=True
+    )
+    assigned_unit_name = db.Column(db.String(160), nullable=True)
+    image_url = db.Column(db.Text(16_000_000), nullable=True)
+    ai_confidence = db.Column(db.Integer, nullable=True)
+    duplicate_cluster_id = db.Column(db.String(64), nullable=True)
+
+    reported_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = db.Column(
+        db.DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    timeline = db.relationship(
+        "IncidentTimelineEntry",
+        backref="incident",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        order_by="IncidentTimelineEntry.timestamp.asc()",
+    )
+
+    def to_dict(self) -> dict:
+        data = {
+            "id": self.id,
+            "referenceCode": self.reference_code,
+            "title": self.title,
+            "description": self.description,
+            "category": self.category,
+            "severity": self.severity,
+            "status": self.status,
+            "verificationStatus": self.verification_status,
+            "district": self.district,
+            "ward": self.ward,
+            "address": self.address,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "reportedBy": self.reported_by,
+            "reporterPhone": self.reporter_phone,
+            "reportedAt": self.reported_at.isoformat() if self.reported_at else None,
+            "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
+            "affectedPeople": self.affected_people,
+            "timeline": [entry.to_dict() for entry in self.timeline],
+        }
+        if self.kannada_summary:
+            data["kannadaSummary"] = self.kannada_summary
+        if self.verified_by_id:
+            data["verifiedById"] = self.verified_by_id
+        if self.verified_at:
+            data["verifiedAt"] = self.verified_at.isoformat()
+        if self.verification_note:
+            data["verificationNote"] = self.verification_note
+        if self.assigned_volunteer_id:
+            data["assignedVolunteerId"] = self.assigned_volunteer_id
+        if self.assigned_unit_name:
+            data["assignedUnitName"] = self.assigned_unit_name
+        if self.image_url:
+            data["imageUrl"] = self.image_url
+        if self.ai_confidence is not None:
+            data["aiConfidence"] = self.ai_confidence
+        if self.duplicate_cluster_id:
+            data["duplicateClusterId"] = self.duplicate_cluster_id
+        return data
+
+
+class IncidentTimelineEntry(db.Model):
+    __tablename__ = "incident_timeline"
+
+    id = db.Column(db.String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
+    incident_id = db.Column(
+        db.String(64),
+        db.ForeignKey("incidents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    timestamp = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    status = db.Column(db.String(20), nullable=False)
+    actor = db.Column(db.String(120), nullable=False)
+    note = db.Column(db.Text, nullable=False)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "timestamp": self.timestamp.isoformat() if self.timestamp else None,
+            "status": self.status,
+            "actor": self.actor,
+            "note": self.note,
+        }

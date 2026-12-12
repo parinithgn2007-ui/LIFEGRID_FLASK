@@ -1,0 +1,191 @@
+from app.extensions import db
+from app.models import Incident, IncidentTimelineEntry, Notification, User, VolunteerProfile
+from app.models.user import utcnow
+from app.services.auth_service import ALLOWED_AVAILABILITY, _generate_call_sign
+from app.utils.errors import ApiError
+
+
+def list_volunteers(district: str | None = None, availability: str | None = None) -> list[dict]:
+    query = VolunteerProfile.query
+    if district:
+        query = query.filter(VolunteerProfile.district == district.strip())
+    if availability:
+        query = query.filter(VolunteerProfile.availability == availability.strip().lower())
+    rows = query.order_by(VolunteerProfile.full_name.asc()).all()
+    return [row.to_dict() for row in rows]
+
+
+def get_volunteer_by_user(user: User) -> VolunteerProfile:
+    profile = VolunteerProfile.query.filter_by(user_id=user.id).first()
+    if not profile:
+        raise ApiError("Volunteer profile not found for this user.", 404, "not_found")
+    return profile
+
+
+def upsert_my_volunteer_profile(user: User, payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise ApiError("Request body must be JSON.", 400, "invalid_payload")
+
+    profile = VolunteerProfile.query.filter_by(user_id=user.id).first()
+    if not profile:
+        call_sign = (payload.get("callSign") or "").strip() or _generate_call_sign(user.district)
+        if VolunteerProfile.query.filter_by(call_sign=call_sign).first():
+            raise ApiError("Call sign is already in use.", 409, "conflict")
+        profile = VolunteerProfile(
+            user_id=user.id,
+            full_name=user.full_name,
+            call_sign=call_sign,
+            district=user.district,
+            phone=user.phone,
+            skills=user.skills or ["Emergency Response"],
+            languages=["en", "kn"] if user.preferred_language == "bilingual" else [user.preferred_language],
+            availability=user.availability or "available",
+        )
+        db.session.add(profile)
+
+    if "callSign" in payload and payload["callSign"]:
+        call_sign = str(payload["callSign"]).strip()
+        existing = VolunteerProfile.query.filter(
+            VolunteerProfile.call_sign == call_sign, VolunteerProfile.id != profile.id
+        ).first()
+        if existing:
+            raise ApiError("Call sign is already in use.", 409, "conflict")
+        profile.call_sign = call_sign
+
+    if "roleTitle" in payload and payload["roleTitle"]:
+        profile.role_title = str(payload["roleTitle"]).strip()
+
+    if "district" in payload and payload["district"]:
+        profile.district = str(payload["district"]).strip()
+        user.district = profile.district
+
+    if "skills" in payload:
+        skills = payload["skills"]
+        if not isinstance(skills, list):
+            raise ApiError("skills must be a list.", 400, "validation_error")
+        clean_skills = [str(s).strip() for s in skills if str(s).strip()]
+        profile.skills = clean_skills
+        user.skills = clean_skills
+
+    if "languages" in payload:
+        languages = payload["languages"]
+        if not isinstance(languages, list):
+            raise ApiError("languages must be a list.", 400, "validation_error")
+        profile.languages = [str(lang).strip() for lang in languages if str(lang).strip()]
+
+    if "availability" in payload and payload["availability"]:
+        avail = str(payload["availability"]).strip().lower()
+        if avail not in ALLOWED_AVAILABILITY:
+            raise ApiError("Invalid availability status.", 400, "validation_error")
+        profile.availability = avail
+        user.availability = avail
+
+    if "verifiedCredential" in payload and payload["verifiedCredential"]:
+        profile.verified_credential = str(payload["verifiedCredential"]).strip()
+
+    if "latitude" in payload and "longitude" in payload:
+        try:
+            lat = float(payload["latitude"])
+            lng = float(payload["longitude"])
+        except (TypeError, ValueError):
+            raise ApiError("Valid numeric latitude and longitude are required.", 400, "validation_error")
+        if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lng <= 180.0):
+            raise ApiError("Coordinates out of valid geographic bounds.", 400, "validation_error")
+        profile.latitude = lat
+        profile.longitude = lng
+
+    db.session.commit()
+    return profile.to_dict()
+
+
+def assign_volunteer_to_incident(admin_user: User, volunteer_id: str, incident_id: str) -> dict:
+    if not incident_id:
+        raise ApiError("incidentId is required.", 400, "validation_error")
+
+    volunteer = db.session.get(VolunteerProfile, volunteer_id)
+    if not volunteer:
+        raise ApiError("Volunteer unit not found.", 404, "not_found")
+
+    incident = db.session.get(Incident, incident_id)
+    if not incident:
+        raise ApiError("Incident not found.", 404, "not_found")
+
+    if incident.status == "resolved":
+        raise ApiError("Cannot assign a volunteer to an already resolved incident.", 400, "invalid_state")
+
+    if incident.verification_status == "rejected":
+        raise ApiError("Cannot assign a volunteer to a rejected incident.", 400, "invalid_state")
+
+    volunteer.availability = "on_mission"
+    volunteer.active_incident_id = incident.id
+    if volunteer.user_id:
+        vol_user = db.session.get(User, volunteer.user_id)
+        if vol_user:
+            vol_user.availability = "on_mission"
+
+    incident.assigned_volunteer_id = volunteer.id
+    incident.assigned_unit_name = f"{volunteer.full_name} · {volunteer.call_sign}"
+    incident.status = "dispatched"
+
+    if incident.verification_status == "pending":
+        incident.verification_status = "verified"
+        incident.verified_by_id = admin_user.id
+        incident.verified_at = utcnow()
+        incident.verification_note = "Verified upon coordinator dispatch."
+
+    db.session.add(
+        IncidentTimelineEntry(
+            incident_id=incident.id,
+            status="dispatched",
+            actor=admin_user.full_name,
+            note=f"Assigned responder {volunteer.full_name} ({volunteer.call_sign}).",
+        )
+    )
+
+    db.session.add(
+        Notification(
+            user_id=volunteer.user_id,
+            target_role=None if volunteer.user_id else "volunteer",
+            title=f"Mission Assigned: {incident.reference_code}",
+            message=f"Dispatched to {incident.title} in {incident.district} ({incident.address}).",
+            category="dispatch",
+            linked_incident_id=incident.id,
+            target_page="volunteer",
+        )
+    )
+
+    db.session.commit()
+    return {"volunteer": volunteer.to_dict(), "incident": incident.to_dict()}
+
+
+def update_volunteer_availability(user: User, volunteer_id: str, availability: str) -> dict:
+    volunteer = db.session.get(VolunteerProfile, volunteer_id)
+    if not volunteer:
+        raise ApiError("Volunteer unit not found.", 404, "not_found")
+
+    if user.role == "volunteer" and volunteer.user_id != user.id:
+        raise ApiError(
+            "Volunteers can only update their own availability.", 403, "forbidden"
+        )
+    if user.role not in {"volunteer", "admin"}:
+        raise ApiError("Insufficient permissions to update availability.", 403, "forbidden")
+
+    clean_avail = (availability or "").strip().lower()
+    if clean_avail not in ALLOWED_AVAILABILITY:
+        raise ApiError(
+            f"Availability must be one of: {', '.join(sorted(ALLOWED_AVAILABILITY))}.",
+            400,
+            "validation_error",
+        )
+
+    volunteer.availability = clean_avail
+    if clean_avail != "on_mission":
+        volunteer.active_incident_id = None
+
+    if volunteer.user_id:
+        vol_user = db.session.get(User, volunteer.user_id)
+        if vol_user:
+            vol_user.availability = clean_avail
+
+    db.session.commit()
+    return volunteer.to_dict()

@@ -1,0 +1,868 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  DEMO_INCIDENTS,
+  DEMO_NOTIFICATIONS,
+  DEMO_RELIEF_GAPS,
+  DEMO_SUPPLY_HUBS,
+  DEMO_USERS,
+  DEMO_VOLUNTEERS,
+} from '../data/demoData';
+import {
+  FlaskApiError,
+  getStoredApiConfig,
+  getStoredAuthToken,
+  lifegridFlaskApi,
+  saveApiConfig,
+  setStoredAuthToken,
+} from '../services/lifegridApi';
+import {
+  ApiConfig,
+  ApiHealthStatus,
+  AppPage,
+  DataMode,
+  Incident,
+  IncidentSeverity,
+  IncidentStatus,
+  PlatformNotification,
+  ReliefGapZone,
+  ResourceRequest,
+  SupplyHub,
+  UserProfile,
+  UserRole,
+  ViewStateOverride,
+  VolunteerUnit,
+} from '../types/lifegrid';
+
+interface AppContextValue {
+  page: AppPage;
+  navigate: (nextPage: AppPage) => void;
+  user: UserProfile | null;
+  isHydratingAuth: boolean;
+  apiConfig: ApiConfig;
+  healthStatus: ApiHealthStatus | null;
+  viewStateOverride: ViewStateOverride;
+  setViewStateOverride: (state: ViewStateOverride) => void;
+  isLoadingData: boolean;
+  dataError: string | null;
+
+  incidents: Incident[];
+  volunteers: VolunteerUnit[];
+  supplyHubs: SupplyHub[];
+  reliefGaps: ReliefGapZone[];
+  notifications: PlatformNotification[];
+  resourceRequests: ResourceRequest[];
+  selectedIncidentId: string | null;
+  setSelectedIncidentId: (id: string | null) => void;
+
+  // Auth actions
+  loginWithDemoRole: (role: UserRole, targetPage?: AppPage) => void;
+  loginViaFlask: (email: string, password: string) => Promise<void>;
+  registerViaFlask: (payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    role: UserRole;
+    district: string;
+    preferredLanguage: 'en' | 'kn' | 'bilingual';
+  }) => Promise<void>;
+  logout: () => void;
+  updateCurrentUser: (patch: Partial<UserProfile>) => Promise<void>;
+
+  // API configuration & sync
+  updateApiConfig: (next: Partial<ApiConfig>) => void;
+  switchDataMode: (mode: DataMode) => void;
+  testFlaskHealth: () => Promise<ApiHealthStatus>;
+  refreshWorkspaceData: () => Promise<void>;
+
+  // Operational workflows
+  createIncident: (
+    payload: Omit<
+      Incident,
+      'id' | 'referenceCode' | 'reportedAt' | 'updatedAt' | 'timeline' | 'status'
+    >
+  ) => Promise<Incident>;
+  verifyIncident: (
+    incidentId: string,
+    action: 'verify' | 'reject',
+    note?: string,
+    severity?: IncidentSeverity
+  ) => Promise<Incident>;
+  updateIncidentStatus: (
+    incidentId: string,
+    status: IncidentStatus,
+    note: string,
+    assignedVolunteerId?: string
+  ) => Promise<void>;
+  assignVolunteerToIncident: (volunteerId: string, incidentId: string) => Promise<void>;
+  setVolunteerAvailability: (
+    volunteerId: string,
+    availability: 'available' | 'on_mission' | 'off_duty'
+  ) => Promise<void>;
+  allocateHubSupply: (
+    hubId: string,
+    sku: string,
+    quantity: number,
+    targetDistrict: string
+  ) => Promise<void>;
+  createResourceRequest: (payload: {
+    sku: string;
+    itemName: string;
+    quantityRequested: number;
+    targetDistrict: string;
+    urgency: IncidentSeverity;
+    incidentId?: string;
+    hubId?: string;
+    notes?: string;
+  }) => Promise<ResourceRequest>;
+  reviewResourceRequest: (
+    requestId: string,
+    payload: { status: 'approved' | 'fulfilled' | 'rejected'; hubId?: string; notes?: string }
+  ) => Promise<ResourceRequest>;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [page, setPage] = useState<AppPage>('landing');
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [apiConfig, setApiConfig] = useState<ApiConfig>(() => getStoredApiConfig());
+  const [isHydratingAuth, setIsHydratingAuth] = useState<boolean>(
+    () => getStoredApiConfig().mode === 'live_flask' && Boolean(getStoredAuthToken())
+  );
+  const [healthStatus, setHealthStatus] = useState<ApiHealthStatus | null>(null);
+  const [viewStateOverride, setViewStateOverride] = useState<ViewStateOverride>('populated');
+  const [isLoadingData, setIsLoadingData] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+
+  const [incidents, setIncidents] = useState<Incident[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS : []
+  );
+  const [volunteers, setVolunteers] = useState<VolunteerUnit[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? DEMO_VOLUNTEERS : []
+  );
+  const [supplyHubs, setSupplyHubs] = useState<SupplyHub[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? DEMO_SUPPLY_HUBS : []
+  );
+  const [reliefGaps, setReliefGaps] = useState<ReliefGapZone[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? DEMO_RELIEF_GAPS : []
+  );
+  const [notifications, setNotifications] = useState<PlatformNotification[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? DEMO_NOTIFICATIONS : []
+  );
+  const [resourceRequests, setResourceRequests] = useState<ResourceRequest[]>([]);
+  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(() =>
+    getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS[0]?.id ?? null : null
+  );
+
+  const navigate = useCallback((nextPage: AppPage) => {
+    setPage(nextPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const updateApiConfig = useCallback((next: Partial<ApiConfig>) => {
+    setApiConfig((prev) => {
+      const merged = { ...prev, ...next };
+      saveApiConfig(merged);
+      return merged;
+    });
+  }, []);
+
+  // Hydrate authenticated user from stored JWT when running in live_flask mode
+  useEffect(() => {
+    if (apiConfig.mode !== 'live_flask') {
+      setIsHydratingAuth(false);
+      return;
+    }
+    const token = getStoredAuthToken();
+    if (!token) {
+      setIsHydratingAuth(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsHydratingAuth(true);
+    lifegridFlaskApi.auth
+      .me(apiConfig)
+      .then((profile) => {
+        if (!cancelled) {
+          setUser(profile);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof FlaskApiError && err.status === 401) {
+          setStoredAuthToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsHydratingAuth(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiConfig]);
+
+  const refreshWorkspaceData = useCallback(async () => {
+    if (apiConfig.mode === 'demo') {
+      setDataError(null);
+      setIsLoadingData(false);
+      return;
+    }
+    if (!getStoredAuthToken()) {
+      setIsLoadingData(false);
+      return;
+    }
+
+    setIsLoadingData(true);
+    setDataError(null);
+    try {
+      const [incData, volData, hubData, gapData, notifData, reqData] = await Promise.all([
+        lifegridFlaskApi.incidents.list(apiConfig),
+        lifegridFlaskApi.volunteers.list(apiConfig),
+        lifegridFlaskApi.resources.listHubs(apiConfig),
+        lifegridFlaskApi.radar.listGaps(apiConfig),
+        lifegridFlaskApi.notifications.list(apiConfig),
+        lifegridFlaskApi.resources.listRequests(apiConfig),
+      ]);
+      setIncidents(incData);
+      setVolunteers(volData);
+      setSupplyHubs(hubData);
+      setReliefGaps(gapData);
+      setNotifications(notifData);
+      setResourceRequests(reqData);
+      setSelectedIncidentId((prev) => {
+        if (prev && incData.some((i) => i.id === prev)) return prev;
+        return incData[0]?.id ?? null;
+      });
+    } catch (err) {
+      if (err instanceof FlaskApiError && err.status === 401) {
+        setStoredAuthToken(null);
+        setUser(null);
+        setDataError('Your session has expired. Please sign in again.');
+      } else {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to load workspace records from Flask REST API.';
+        setDataError(msg);
+      }
+      setIncidents([]);
+      setVolunteers([]);
+      setSupplyHubs([]);
+      setReliefGaps([]);
+      setNotifications([]);
+      setResourceRequests([]);
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, [apiConfig]);
+
+  const switchDataMode = useCallback(
+    (mode: DataMode) => {
+      const next = { ...apiConfig, mode };
+      saveApiConfig(next);
+      setApiConfig(next);
+      setViewStateOverride('populated');
+      setDataError(null);
+
+      if (mode === 'demo') {
+        setIncidents(DEMO_INCIDENTS);
+        setVolunteers(DEMO_VOLUNTEERS);
+        setSupplyHubs(DEMO_SUPPLY_HUBS);
+        setReliefGaps(DEMO_RELIEF_GAPS);
+        setNotifications(DEMO_NOTIFICATIONS);
+        setResourceRequests([]);
+        setSelectedIncidentId(DEMO_INCIDENTS[0]?.id ?? null);
+      } else {
+        setIncidents([]);
+        setVolunteers([]);
+        setSupplyHubs([]);
+        setReliefGaps([]);
+        setNotifications([]);
+        setResourceRequests([]);
+        setSelectedIncidentId(null);
+        if (user?.isDemoUser) {
+          setStoredAuthToken(null);
+          setUser(null);
+        }
+      }
+    },
+    [apiConfig, user]
+  );
+
+  useEffect(() => {
+    if (apiConfig.mode === 'live_flask' && user && !user.isDemoUser) {
+      void refreshWorkspaceData();
+    }
+  }, [apiConfig.mode, user, refreshWorkspaceData]);
+
+  const testFlaskHealth = useCallback(async () => {
+    const status = await lifegridFlaskApi.pingHealth(apiConfig);
+    setHealthStatus(status);
+    return status;
+  }, [apiConfig]);
+
+  const loginWithDemoRole = useCallback(
+    (role: UserRole, targetPage?: AppPage) => {
+      const demoProfile = DEMO_USERS[role];
+      setUser(demoProfile);
+      setStoredAuthToken(null);
+      if (apiConfig.mode !== 'demo') {
+        const next: ApiConfig = { ...apiConfig, mode: 'demo' };
+        saveApiConfig(next);
+        setApiConfig(next);
+        setIncidents(DEMO_INCIDENTS);
+        setVolunteers(DEMO_VOLUNTEERS);
+        setSupplyHubs(DEMO_SUPPLY_HUBS);
+        setReliefGaps(DEMO_RELIEF_GAPS);
+        setNotifications(DEMO_NOTIFICATIONS);
+        setResourceRequests([]);
+        setSelectedIncidentId(DEMO_INCIDENTS[0]?.id ?? null);
+        setDataError(null);
+      }
+      const defaultPage: Record<UserRole, AppPage> = {
+        citizen: 'citizen',
+        volunteer: 'volunteer',
+        admin: 'admin',
+      };
+      navigate(targetPage ?? defaultPage[role]);
+    },
+    [apiConfig, navigate]
+  );
+
+  const loginViaFlask = useCallback(
+    async (email: string, password: string) => {
+      if (apiConfig.mode === 'demo') {
+        const inferredRole: UserRole = email.includes('admin')
+          ? 'admin'
+          : email.includes('vol')
+          ? 'volunteer'
+          : 'citizen';
+        loginWithDemoRole(inferredRole);
+        return;
+      }
+
+      const res = await lifegridFlaskApi.auth.login(apiConfig, { email, password });
+      setStoredAuthToken(res.access_token);
+      setUser(res.user);
+      const defaultPage: Record<UserRole, AppPage> = {
+        citizen: 'citizen',
+        volunteer: 'volunteer',
+        admin: 'admin',
+      };
+      navigate(defaultPage[res.user.role]);
+    },
+    [apiConfig, loginWithDemoRole, navigate]
+  );
+
+  const registerViaFlask = useCallback(
+    async (payload: {
+      fullName: string;
+      email: string;
+      phone: string;
+      password: string;
+      role: UserRole;
+      district: string;
+      preferredLanguage: 'en' | 'kn' | 'bilingual';
+    }) => {
+      if (apiConfig.mode === 'demo') {
+        setUser({
+          id: `demo-usr-${Date.now()}`,
+          fullName: payload.fullName,
+          email: payload.email,
+          phone: payload.phone,
+          role: payload.role,
+          district: payload.district,
+          state: 'Karnataka',
+          preferredLanguage: payload.preferredLanguage,
+          isDemoUser: true,
+        });
+        const defaultPage: Record<UserRole, AppPage> = {
+          citizen: 'citizen',
+          volunteer: 'volunteer',
+          admin: 'admin',
+        };
+        navigate(defaultPage[payload.role]);
+        return;
+      }
+
+      const res = await lifegridFlaskApi.auth.register(apiConfig, payload);
+      setStoredAuthToken(res.access_token);
+      setUser(res.user);
+      const defaultPage: Record<UserRole, AppPage> = {
+        citizen: 'citizen',
+        volunteer: 'volunteer',
+        admin: 'admin',
+      };
+      navigate(defaultPage[res.user.role]);
+    },
+    [apiConfig, navigate]
+  );
+
+  const logout = useCallback(() => {
+    setStoredAuthToken(null);
+    setUser(null);
+    setDataError(null);
+    if (apiConfig.mode === 'live_flask') {
+      setIncidents([]);
+      setVolunteers([]);
+      setSupplyHubs([]);
+      setReliefGaps([]);
+      setNotifications([]);
+      setResourceRequests([]);
+      setSelectedIncidentId(null);
+    }
+    navigate('landing');
+  }, [apiConfig.mode, navigate]);
+
+  const updateCurrentUser = useCallback(
+    async (patch: Partial<UserProfile>) => {
+      if (apiConfig.mode === 'live_flask') {
+        const updated = await lifegridFlaskApi.auth.updateProfile(apiConfig, patch);
+        setUser(updated);
+        if (updated.role === 'volunteer') {
+          const freshVols = await lifegridFlaskApi.volunteers.list(apiConfig);
+          setVolunteers(freshVols);
+        }
+        return;
+      }
+      setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+    },
+    [apiConfig]
+  );
+
+  const createIncident = useCallback(
+    async (
+      payload: Omit<
+        Incident,
+        'id' | 'referenceCode' | 'reportedAt' | 'updatedAt' | 'timeline' | 'status'
+      >
+    ) => {
+      if (apiConfig.mode === 'live_flask') {
+        const created = await lifegridFlaskApi.incidents.create(apiConfig, payload);
+        setIncidents((prev) => [created, ...prev]);
+        setSelectedIncidentId(created.id);
+        return created;
+      }
+
+      const now = new Date().toISOString();
+      const newIncident: Incident = {
+        ...payload,
+        id: `inc-${Date.now()}`,
+        referenceCode: `INC-2026-KA-${Math.floor(1000 + Math.random() * 8999)}`,
+        status: 'reported',
+        verificationStatus: 'pending',
+        reportedAt: now,
+        updatedAt: now,
+        isDemoRecord: true,
+        timeline: [
+          {
+            id: `tl-${Date.now()}`,
+            timestamp: now,
+            status: 'reported',
+            actor: payload.reportedBy,
+            note: 'Submitted in Demonstration Mode.',
+          },
+        ],
+      };
+      setIncidents((prev) => [newIncident, ...prev]);
+      setSelectedIncidentId(newIncident.id);
+      return newIncident;
+    },
+    [apiConfig]
+  );
+
+  const verifyIncident = useCallback(
+    async (
+      incidentId: string,
+      action: 'verify' | 'reject',
+      note?: string,
+      severity?: IncidentSeverity
+    ) => {
+      if (apiConfig.mode === 'live_flask') {
+        const updated = await lifegridFlaskApi.incidents.verify(apiConfig, incidentId, {
+          action,
+          note,
+          severity,
+        });
+        setIncidents((prev) =>
+          prev.map((item) => (item.id === incidentId ? updated : item))
+        );
+        return updated;
+      }
+
+      const now = new Date().toISOString();
+      const actor = user?.fullName || 'SEOC Admin';
+      let updatedLocal: Incident | undefined;
+      setIncidents((prev) =>
+        prev.map((item) => {
+          if (item.id !== incidentId) return item;
+          const nextStatus: IncidentStatus =
+            action === 'verify' && item.status === 'reported' ? 'triaged' : item.status;
+          updatedLocal = {
+            ...item,
+            status: nextStatus,
+            severity: severity ?? item.severity,
+            verificationStatus: action === 'verify' ? 'verified' : 'rejected',
+            verificationNote: note,
+            updatedAt: now,
+            timeline: [
+              ...item.timeline,
+              {
+                id: `tl-${Date.now()}`,
+                timestamp: now,
+                status: nextStatus,
+                actor,
+                note:
+                  note ||
+                  (action === 'verify'
+                    ? 'Verified in Demonstration Mode.'
+                    : 'Rejected in Demonstration Mode.'),
+              },
+            ],
+          };
+          return updatedLocal;
+        })
+      );
+      return updatedLocal!;
+    },
+    [apiConfig, user]
+  );
+
+  const updateIncidentStatus = useCallback(
+    async (
+      incidentId: string,
+      status: IncidentStatus,
+      note: string,
+      assignedVolunteerId?: string
+    ) => {
+      if (apiConfig.mode === 'live_flask') {
+        const updated = await lifegridFlaskApi.incidents.updateStatus(
+          apiConfig,
+          incidentId,
+          { status, note, assignedVolunteerId }
+        );
+        setIncidents((prev) =>
+          prev.map((item) => (item.id === incidentId ? updated : item))
+        );
+        if (status === 'resolved' || assignedVolunteerId) {
+          const freshVols = await lifegridFlaskApi.volunteers.list(apiConfig);
+          setVolunteers(freshVols);
+        }
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const actor = user?.fullName || 'Command Coordinator';
+      const vol = volunteers.find((v) => v.id === assignedVolunteerId);
+
+      setIncidents((prev) =>
+        prev.map((item) => {
+          if (item.id !== incidentId) return item;
+          return {
+            ...item,
+            status,
+            updatedAt: now,
+            assignedVolunteerId: assignedVolunteerId ?? item.assignedVolunteerId,
+            assignedUnitName: vol ? `${vol.fullName} · ${vol.callSign}` : item.assignedUnitName,
+            timeline: [
+              ...item.timeline,
+              {
+                id: `tl-${Date.now()}`,
+                timestamp: now,
+                status,
+                actor,
+                note,
+              },
+            ],
+          };
+        })
+      );
+    },
+    [apiConfig, user, volunteers]
+  );
+
+  const assignVolunteerToIncident = useCallback(
+    async (volunteerId: string, incidentId: string) => {
+      if (apiConfig.mode === 'live_flask') {
+        const res = await lifegridFlaskApi.volunteers.assign(
+          apiConfig,
+          volunteerId,
+          incidentId
+        );
+        setVolunteers((prev) =>
+          prev.map((v) => (v.id === volunteerId ? res.volunteer : v))
+        );
+        setIncidents((prev) =>
+          prev.map((inc) => (inc.id === incidentId ? res.incident : inc))
+        );
+        return;
+      }
+
+      const vol = volunteers.find((v) => v.id === volunteerId);
+      if (!vol) return;
+
+      setVolunteers((prev) =>
+        prev.map((v) =>
+          v.id === volunteerId
+            ? { ...v, availability: 'on_mission', activeIncidentId: incidentId }
+            : v
+        )
+      );
+      await updateIncidentStatus(
+        incidentId,
+        'dispatched',
+        `Assigned unit ${vol.fullName} (${vol.callSign}) in Demonstration Mode.`,
+        volunteerId
+      );
+    },
+    [apiConfig, updateIncidentStatus, volunteers]
+  );
+
+  const setVolunteerAvailability = useCallback(
+    async (
+      volunteerId: string,
+      availability: 'available' | 'on_mission' | 'off_duty'
+    ) => {
+      if (apiConfig.mode === 'live_flask') {
+        const updated = await lifegridFlaskApi.volunteers.updateAvailability(
+          apiConfig,
+          volunteerId,
+          availability
+        );
+        setVolunteers((prev) =>
+          prev.map((v) => (v.id === volunteerId ? updated : v))
+        );
+        if (user?.role === 'volunteer') {
+          setUser((prev) => (prev ? { ...prev, availability } : prev));
+        }
+        return;
+      }
+
+      setVolunteers((prev) =>
+        prev.map((v) => (v.id === volunteerId ? { ...v, availability } : v))
+      );
+      if (user?.role === 'volunteer') {
+        setUser((prev) => (prev ? { ...prev, availability } : prev));
+      }
+    },
+    [apiConfig, user]
+  );
+
+  const allocateHubSupply = useCallback(
+    async (
+      hubId: string,
+      sku: string,
+      quantity: number,
+      targetDistrict: string
+    ) => {
+      if (apiConfig.mode === 'live_flask') {
+        const updatedHub = await lifegridFlaskApi.resources.allocate(apiConfig, {
+          hubId,
+          sku,
+          quantity,
+          targetDistrict,
+        });
+        setSupplyHubs((prev) =>
+          prev.map((h) => (h.id === hubId ? updatedHub : h))
+        );
+        const freshNotifs = await lifegridFlaskApi.notifications.list(apiConfig);
+        setNotifications(freshNotifs);
+        return;
+      }
+
+      setSupplyHubs((prev) =>
+        prev.map((hub) => {
+          if (hub.id !== hubId) return hub;
+          const updatedItems = hub.items.map((item) =>
+            item.sku === sku
+              ? {
+                  ...item,
+                  quantityAvailable: Math.max(0, item.quantityAvailable - quantity),
+                }
+              : item
+          );
+          const hasCritical = updatedItems.some(
+            (i) => i.quantityAvailable < i.minimumThreshold * 0.6
+          );
+          const hasLow = updatedItems.some(
+            (i) => i.quantityAvailable < i.minimumThreshold
+          );
+          return {
+            ...hub,
+            items: updatedItems,
+            readinessStatus: hasCritical
+              ? 'critical_deficit'
+              : hasLow
+              ? 'low_stock'
+              : 'nominal',
+          };
+        })
+      );
+
+      setNotifications((prev) => [
+        {
+          id: `not-${Date.now()}`,
+          title: `Supply Allocation Dispatched to ${targetDistrict}`,
+          message: `${quantity} units (${sku}) dispatched from depot in Demonstration Mode.`,
+          category: 'resource',
+          createdAt: new Date().toISOString(),
+          read: false,
+          targetPage: 'coordination',
+          isDemoRecord: true,
+        },
+        ...prev,
+      ]);
+    },
+    [apiConfig]
+  );
+
+  const createResourceRequest = useCallback(
+    async (payload: {
+      sku: string;
+      itemName: string;
+      quantityRequested: number;
+      targetDistrict: string;
+      urgency: IncidentSeverity;
+      incidentId?: string;
+      hubId?: string;
+      notes?: string;
+    }) => {
+      if (apiConfig.mode === 'live_flask') {
+        const created = await lifegridFlaskApi.resources.createRequest(apiConfig, payload);
+        setResourceRequests((prev) => [created, ...prev]);
+        return created;
+      }
+
+      const demoReq: ResourceRequest = {
+        id: `req-${Date.now()}`,
+        requesterId: user?.id || 'demo-usr',
+        sku: payload.sku,
+        itemName: payload.itemName,
+        quantityRequested: payload.quantityRequested,
+        targetDistrict: payload.targetDistrict,
+        urgency: payload.urgency,
+        status: 'pending',
+        notes: payload.notes ?? null,
+        createdAt: new Date().toISOString(),
+      };
+      setResourceRequests((prev) => [demoReq, ...prev]);
+      return demoReq;
+    },
+    [apiConfig, user]
+  );
+
+  const reviewResourceRequest = useCallback(
+    async (
+      requestId: string,
+      payload: { status: 'approved' | 'fulfilled' | 'rejected'; hubId?: string; notes?: string }
+    ) => {
+      if (apiConfig.mode === 'live_flask') {
+        const updated = await lifegridFlaskApi.resources.reviewRequest(
+          apiConfig,
+          requestId,
+          payload
+        );
+        setResourceRequests((prev) =>
+          prev.map((r) => (r.id === requestId ? updated : r))
+        );
+        if (payload.status === 'fulfilled') {
+          const freshHubs = await lifegridFlaskApi.resources.listHubs(apiConfig);
+          setSupplyHubs(freshHubs);
+        }
+        return updated;
+      }
+
+      let updatedLocal: ResourceRequest | undefined;
+      setResourceRequests((prev) =>
+        prev.map((r) => {
+          if (r.id !== requestId) return r;
+          updatedLocal = { ...r, status: payload.status, notes: payload.notes ?? r.notes };
+          return updatedLocal;
+        })
+      );
+      return updatedLocal!;
+    },
+    [apiConfig]
+  );
+
+  const markNotificationRead = useCallback(
+    async (id: string) => {
+      if (apiConfig.mode === 'live_flask') {
+        await lifegridFlaskApi.notifications.markRead(apiConfig, id);
+      }
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      );
+    },
+    [apiConfig]
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (apiConfig.mode === 'live_flask') {
+      await lifegridFlaskApi.notifications.markAllRead(apiConfig);
+    }
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, [apiConfig]);
+
+  return (
+    <AppContext.Provider
+      value={{
+        page,
+        navigate,
+        user,
+        isHydratingAuth,
+        apiConfig,
+        healthStatus,
+        viewStateOverride,
+        setViewStateOverride,
+        isLoadingData,
+        dataError,
+        incidents,
+        volunteers,
+        supplyHubs,
+        reliefGaps,
+        notifications,
+        resourceRequests,
+        selectedIncidentId,
+        setSelectedIncidentId,
+        loginWithDemoRole,
+        loginViaFlask,
+        registerViaFlask,
+        logout,
+        updateCurrentUser,
+        updateApiConfig,
+        switchDataMode,
+        testFlaskHealth,
+        refreshWorkspaceData,
+        createIncident,
+        verifyIncident,
+        updateIncidentStatus,
+        assignVolunteerToIncident,
+        setVolunteerAvailability,
+        allocateHubSupply,
+        createResourceRequest,
+        reviewResourceRequest,
+        markNotificationRead,
+        markAllNotificationsRead,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}

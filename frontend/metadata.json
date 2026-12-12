@@ -1,0 +1,6 @@
+{
+  "name": "LIFEGRID AI",
+  "description": "AI-powered Emergency Response and Community Resource Coordination Platform for India, designed for integration with a Python Flask and MySQL backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

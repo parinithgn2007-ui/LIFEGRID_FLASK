@@ -1,0 +1,457 @@
+import {
+  AiBilingualTranslation,
+  AiChatMessage,
+  AiClassificationResult,
+  AiDemandPredictionRow,
+  AiDuplicateCandidate,
+  AiImageAnalysisResult,
+  AiSituationSummary,
+  AiSmartMatchSuggestion,
+  ApiConfig,
+  ApiHealthStatus,
+  Incident,
+  IncidentSeverity,
+  IncidentStatus,
+  PlatformNotification,
+  ReliefGapZone,
+  ResourceRequest,
+  SupplyHub,
+  UserProfile,
+  UserRole,
+  VolunteerUnit,
+} from '../types/lifegrid';
+
+const CONFIG_STORAGE_KEY = 'lifegrid_flask_api_config';
+const TOKEN_STORAGE_KEY = 'lifegrid_flask_jwt_token';
+
+const ENV_FLASK_BASE_URL = (
+  import.meta as unknown as { env?: Record<string, string> }
+).env?.VITE_FLASK_API_BASE_URL?.trim();
+
+export const DEFAULT_FLASK_BASE_URL =
+  ENV_FLASK_BASE_URL || 'http://localhost:5000/api/v1';
+
+export function getStoredApiConfig(): ApiConfig {
+  try {
+    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<ApiConfig>;
+      return {
+        baseUrl: parsed.baseUrl || DEFAULT_FLASK_BASE_URL,
+        mode: parsed.mode === 'live_flask' ? 'live_flask' : 'demo',
+        timeoutMs: typeof parsed.timeoutMs === 'number' ? parsed.timeoutMs : 8000,
+      };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return {
+    baseUrl: DEFAULT_FLASK_BASE_URL,
+    mode: ENV_FLASK_BASE_URL ? 'live_flask' : 'demo',
+    timeoutMs: 8000,
+  };
+}
+
+export function saveApiConfig(config: ApiConfig): void {
+  try {
+    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function getStoredAuthToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuthToken(token: string | null): void {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export class FlaskApiError extends Error {
+  status?: number;
+  endpoint: string;
+
+  constructor(message: string, endpoint: string, status?: number) {
+    super(message);
+    this.name = 'FlaskApiError';
+    this.endpoint = endpoint;
+    this.status = status;
+  }
+}
+
+async function requestFlask<T>(
+  config: ApiConfig,
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const cleanBase = config.baseUrl.replace(/\/+$/, '');
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${cleanBase}${cleanEndpoint}`;
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), config.timeoutMs);
+
+  const token = getStoredAuthToken();
+  const headers = new Headers(options.headers);
+  if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  try {
+    const response = await fetch(url, {
+      ...options,
+      headers,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      let detail = `HTTP ${response.status} ${response.statusText}`;
+      try {
+        const body = await response.json();
+        if (body?.message || body?.error) {
+          detail = body.message || body.error;
+        }
+      } catch {
+        // Keep HTTP status message
+      }
+      throw new FlaskApiError(detail, cleanEndpoint, response.status);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    return (await response.json()) as T;
+  } catch (err) {
+    if (err instanceof FlaskApiError) {
+      throw err;
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new FlaskApiError(
+        `Request timed out after ${config.timeoutMs}ms waiting for Flask API at ${url}.`,
+        cleanEndpoint
+      );
+    }
+    throw new FlaskApiError(
+      `Unable to reach Flask backend at ${url}. Verify that Flask is running and CORS is enabled.`,
+      cleanEndpoint
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * LIFEGRID AI Flask REST API Client
+ * Maps every frontend workflow to clean REST endpoints backed by Python Flask & MySQL.
+ */
+export const lifegridFlaskApi = {
+  async pingHealth(config: ApiConfig): Promise<ApiHealthStatus> {
+    const started = performance.now();
+    try {
+      const res = await requestFlask<{
+        status?: string;
+        database?: string;
+        flask_version?: string;
+      }>(config, '/health', { method: 'GET' });
+      return {
+        reachable: true,
+        statusCode: 200,
+        latencyMs: Math.round(performance.now() - started),
+        databaseEngine: res.database || 'MySQL',
+        flaskVersion: res.flask_version || 'Flask REST',
+        checkedAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown connection error';
+      return {
+        reachable: false,
+        statusCode: err instanceof FlaskApiError ? err.status : undefined,
+        latencyMs: Math.round(performance.now() - started),
+        checkedAt: new Date().toISOString(),
+        errorMessage: message,
+      };
+    }
+  },
+
+  auth: {
+    login(config: ApiConfig, payload: { email: string; password: string }) {
+      return requestFlask<{ access_token: string; user: UserProfile }>(
+        config,
+        '/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    register(
+      config: ApiConfig,
+      payload: {
+        fullName: string;
+        email: string;
+        phone: string;
+        password: string;
+        role: UserRole;
+        district: string;
+        preferredLanguage: 'en' | 'kn' | 'bilingual';
+      }
+    ) {
+      return requestFlask<{ access_token: string; user: UserProfile }>(
+        config,
+        '/auth/register',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    me(config: ApiConfig) {
+      return requestFlask<UserProfile>(config, '/auth/me', { method: 'GET' });
+    },
+    updateProfile(config: ApiConfig, payload: Partial<UserProfile>) {
+      return requestFlask<UserProfile>(config, '/auth/me', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  incidents: {
+    list(config: ApiConfig, params?: { district?: string; status?: string }) {
+      const qs = new URLSearchParams();
+      if (params?.district) qs.set('district', params.district);
+      if (params?.status) qs.set('status', params.status);
+      const query = qs.toString() ? `?${qs.toString()}` : '';
+      return requestFlask<Incident[]>(config, `/incidents${query}`, { method: 'GET' });
+    },
+    create(
+      config: ApiConfig,
+      payload: Omit<
+        Incident,
+        'id' | 'referenceCode' | 'reportedAt' | 'updatedAt' | 'timeline' | 'status'
+      >
+    ) {
+      return requestFlask<Incident>(config, '/incidents', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    updateStatus(
+      config: ApiConfig,
+      incidentId: string,
+      payload: { status: IncidentStatus; note: string; assignedVolunteerId?: string }
+    ) {
+      return requestFlask<Incident>(config, `/incidents/${incidentId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+    verify(
+      config: ApiConfig,
+      incidentId: string,
+      payload: { action: 'verify' | 'reject'; note?: string; severity?: IncidentSeverity }
+    ) {
+      return requestFlask<Incident>(config, `/incidents/${incidentId}/verify`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  volunteers: {
+    list(config: ApiConfig) {
+      return requestFlask<VolunteerUnit[]>(config, '/volunteers', { method: 'GET' });
+    },
+    assign(config: ApiConfig, volunteerId: string, incidentId: string) {
+      return requestFlask<{ volunteer: VolunteerUnit; incident: Incident }>(
+        config,
+        `/volunteers/${volunteerId}/assign`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ incidentId }),
+        }
+      );
+    },
+    updateAvailability(
+      config: ApiConfig,
+      volunteerId: string,
+      availability: 'available' | 'on_mission' | 'off_duty'
+    ) {
+      return requestFlask<VolunteerUnit>(
+        config,
+        `/volunteers/${volunteerId}/availability`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ availability }),
+        }
+      );
+    },
+  },
+
+  resources: {
+    listHubs(config: ApiConfig) {
+      return requestFlask<SupplyHub[]>(config, '/resources/hubs', { method: 'GET' });
+    },
+    allocate(
+      config: ApiConfig,
+      payload: {
+        hubId: string;
+        sku: string;
+        quantity: number;
+        targetDistrict: string;
+        incidentId?: string;
+      }
+    ) {
+      return requestFlask<SupplyHub>(config, '/resources/allocate', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    listRequests(config: ApiConfig) {
+      return requestFlask<ResourceRequest[]>(config, '/resources/requests', {
+        method: 'GET',
+      });
+    },
+    createRequest(
+      config: ApiConfig,
+      payload: {
+        sku: string;
+        itemName: string;
+        quantityRequested: number;
+        targetDistrict: string;
+        urgency: IncidentSeverity;
+        incidentId?: string;
+        hubId?: string;
+        notes?: string;
+      }
+    ) {
+      return requestFlask<ResourceRequest>(config, '/resources/requests', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    reviewRequest(
+      config: ApiConfig,
+      requestId: string,
+      payload: {
+        status: 'approved' | 'fulfilled' | 'rejected';
+        hubId?: string;
+        notes?: string;
+      }
+    ) {
+      return requestFlask<ResourceRequest>(
+        config,
+        `/resources/requests/${requestId}/review`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+  },
+
+  radar: {
+    listGaps(config: ApiConfig) {
+      return requestFlask<ReliefGapZone[]>(config, '/radar/gaps', { method: 'GET' });
+    },
+  },
+
+  notifications: {
+    list(config: ApiConfig) {
+      return requestFlask<PlatformNotification[]>(config, '/notifications', {
+        method: 'GET',
+      });
+    },
+    markRead(config: ApiConfig, id: string) {
+      return requestFlask<PlatformNotification>(
+        config,
+        `/notifications/${id}/read`,
+        { method: 'PATCH' }
+      );
+    },
+    markAllRead(config: ApiConfig) {
+      return requestFlask<{ updatedCount: number }>(config, '/notifications/read-all', {
+        method: 'PATCH',
+      });
+    },
+  },
+
+  ai: {
+    classifyIncident(config: ApiConfig, payload: { text: string; district?: string }) {
+      return requestFlask<AiClassificationResult>(config, '/ai/classify', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    checkDuplicates(
+      config: ApiConfig,
+      payload: { title: string; description: string; latitude: number; longitude: number }
+    ) {
+      return requestFlask<AiDuplicateCandidate[]>(config, '/ai/duplicates', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    getSituationSummary(
+      config: ApiConfig,
+      payload: { district: string; timeWindowHours: number }
+    ) {
+      return requestFlask<AiSituationSummary>(config, '/ai/situation-summary', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    predictDemand(config: ApiConfig, payload: { horizonHours: 24 | 72 }) {
+      return requestFlask<AiDemandPredictionRow[]>(config, '/ai/demand-prediction', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    matchResources(config: ApiConfig) {
+      return requestFlask<AiSmartMatchSuggestion[]>(config, '/ai/smart-match', {
+        method: 'POST',
+      });
+    },
+    translateAssistant(
+      config: ApiConfig,
+      payload: { text: string; sourceLanguage: 'en' | 'kn'; targetLanguage: 'en' | 'kn' }
+    ) {
+      return requestFlask<AiBilingualTranslation>(config, '/ai/translate', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    analyzeImage(config: ApiConfig, formData: FormData) {
+      return requestFlask<AiImageAnalysisResult>(config, '/ai/analyze-image', {
+        method: 'POST',
+        body: formData,
+      });
+    },
+    chat(
+      config: ApiConfig,
+      payload: { message: string; role: UserRole; district: string }
+    ) {
+      return requestFlask<AiChatMessage>(config, '/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+};

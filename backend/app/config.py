@@ -1,0 +1,96 @@
+from datetime import timedelta
+import os
+import secrets
+from urllib.parse import quote_plus
+
+from dotenv import load_dotenv
+
+BASE_DIR = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
+
+def _build_mysql_uri_from_env() -> str | None:
+    """Build a PyMySQL SQLAlchemy URI from individual MYSQL_* environment variables."""
+    explicit_url = os.getenv("DATABASE_URL")
+    if explicit_url:
+        return explicit_url
+
+    mysql_user = os.getenv("MYSQL_USER")
+    mysql_password = os.getenv("MYSQL_PASSWORD", "")
+    mysql_host = os.getenv("MYSQL_HOST", "localhost")
+    mysql_port = os.getenv("MYSQL_PORT", "3306")
+    mysql_db = os.getenv("MYSQL_DATABASE", "lifegrid_flask_db")
+
+    if not mysql_user:
+        return None
+
+    encoded_user = quote_plus(mysql_user)
+    encoded_password = quote_plus(mysql_password)
+    return f"mysql+pymysql://{encoded_user}:{encoded_password}@{mysql_host}:{mysql_port}/{mysql_db}?charset=utf8mb4"
+
+
+def _parse_cors_origins(raw: str | None) -> list[str]:
+    if not raw:
+        return ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5173"]
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+class BaseConfig:
+    """Base configuration shared across all environments."""
+
+    SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY") or secrets.token_hex(32)
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(
+        minutes=int(os.getenv("JWT_ACCESS_TOKEN_EXPIRES_MINUTES", "120"))
+    )
+
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = {
+        "pool_pre_ping": True,
+        "pool_recycle": 280,
+    }
+
+    CORS_ORIGINS = _parse_cors_origins(os.getenv("CORS_ORIGINS"))
+    MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH_MB", "10")) * 1024 * 1024
+    UPLOAD_FOLDER = os.path.join(BASE_DIR, os.getenv("UPLOAD_FOLDER", "uploads"))
+
+    AI_PROVIDER = os.getenv("AI_PROVIDER", "heuristic")
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+
+class DevelopmentConfig(BaseConfig):
+    """Local development configuration targeting MySQL lifegrid_flask_db."""
+
+    DEBUG = True
+    SQLALCHEMY_DATABASE_URI = _build_mysql_uri_from_env() or (
+        f"sqlite:///{os.path.join(BASE_DIR, 'instance', 'lifegrid_dev.sqlite')}"
+    )
+
+
+class TestingConfig(BaseConfig):
+    """Isolated test configuration using in-memory SQLite unless TEST_DATABASE_URL is set."""
+
+    TESTING = True
+    DEBUG = False
+    SQLALCHEMY_DATABASE_URI = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
+    SQLALCHEMY_ENGINE_OPTIONS = {}
+    SECRET_KEY = secrets.token_hex(32)
+    JWT_SECRET_KEY = secrets.token_hex(32)
+
+
+class ProductionConfig(BaseConfig):
+    """Production configuration requiring explicit secrets and MySQL DATABASE_URL."""
+
+    DEBUG = False
+    TESTING = False
+    SECRET_KEY = os.getenv("SECRET_KEY", "")
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
+    SQLALCHEMY_DATABASE_URI = _build_mysql_uri_from_env() or ""
+
+
+CONFIG_MAP = {
+    "development": DevelopmentConfig,
+    "testing": TestingConfig,
+    "production": ProductionConfig,
+}
