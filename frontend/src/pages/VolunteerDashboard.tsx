@@ -113,7 +113,7 @@ export const VolunteerDashboard: React.FC = () => {
         )}
 
         {/* Volunteer Status Header */}
-        <section className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <section className="relative overflow-hidden bg-[radial-gradient(circle_at_90%_10%,rgba(45,212,191,0.16),transparent_32%),linear-gradient(120deg,#ffffff_0%,#f0fdfa_100%)] border border-teal-100 rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-sm">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="font-mono font-semibold text-teal-700">
@@ -161,7 +161,7 @@ export const VolunteerDashboard: React.FC = () => {
         </section>
 
         {/* Volunteer KPIs */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <section className="grid grid-cols-1 sm:grid-cols-3 bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
           <div className="p-5">
             <p className="text-xs text-slate-500">Active & Queued Missions</p>
             <p className="font-display text-2xl font-bold text-navy-950 mt-1 tabular-nums">
@@ -187,7 +187,7 @@ export const VolunteerDashboard: React.FC = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Assigned Mission Cards */}
-          <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl">
+          <section className="lg:col-span-8 bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-base font-bold text-navy-950">
@@ -295,7 +295,7 @@ export const VolunteerDashboard: React.FC = () => {
 
           {/* Right: Field Equipment Checklist & Coordination Links */}
           <aside className="lg:col-span-4 space-y-6">
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <h2 className="font-display text-base font-bold text-navy-950">
                   Pre-Dispatch Field Checklist
