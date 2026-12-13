@@ -949,17 +949,98 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return updated;
       }
 
-      let updatedLocal: ResourceRequest | undefined;
-      setResourceRequests((prev) =>
-        prev.map((r) => {
-          if (r.id !== requestId) return r;
-          updatedLocal = { ...r, status: payload.status, notes: payload.notes ?? r.notes };
-          return updatedLocal;
-        })
+      const existingRequest = resourceRequests.find((request) => request.id === requestId);
+      if (!existingRequest) {
+        throw new Error('Resource request could not be found in the demo workspace.');
+      }
+      if (existingRequest.status === 'fulfilled') {
+        throw new Error('This resource request has already been fulfilled.');
+      }
+
+      let updatedLocal: ResourceRequest = {
+        ...existingRequest,
+        status: payload.status,
+        notes: payload.notes ?? existingRequest.notes,
+      };
+
+      if (payload.status === 'fulfilled') {
+        if (existingRequest.status !== 'approved') {
+          throw new Error('Approve the resource request before fulfilling it.');
+        }
+
+        const sourceHubId = payload.hubId || existingRequest.hubId || '';
+        const sourceHub = supplyHubs.find((hub) => hub.id === sourceHubId);
+        if (!sourceHub) {
+          throw new Error('Select a source depot before fulfilling this request.');
+        }
+
+        const sourceItem = sourceHub.items.find((item) => item.sku === existingRequest.sku);
+        if (!sourceItem) {
+          throw new Error(`SKU '${existingRequest.sku}' is not available at ${sourceHub.name}.`);
+        }
+        if (sourceItem.quantityAvailable < existingRequest.quantityRequested) {
+          throw new Error(
+            `Insufficient stock: ${sourceItem.quantityAvailable} available, ${existingRequest.quantityRequested} requested.`
+          );
+        }
+
+        const nextItems = sourceHub.items.map((item) =>
+          item.sku === existingRequest.sku
+            ? {
+                ...item,
+                quantityAvailable: item.quantityAvailable - existingRequest.quantityRequested,
+              }
+            : item
+        );
+        const hasCritical = nextItems.some(
+          (item) => item.quantityAvailable < item.minimumThreshold * 0.6
+        );
+        const hasLow = nextItems.some(
+          (item) => item.quantityAvailable < item.minimumThreshold
+        );
+
+        setSupplyHubs((previous) =>
+          previous.map((hub) =>
+            hub.id === sourceHub.id
+              ? {
+                  ...hub,
+                  items: nextItems,
+                  readinessStatus: hasCritical
+                    ? 'critical_deficit'
+                    : hasLow
+                    ? 'low_stock'
+                    : 'nominal',
+                }
+              : hub
+          )
+        );
+
+        updatedLocal = {
+          ...updatedLocal,
+          hubId: sourceHub.id,
+        };
+
+        setNotifications((previous) => [
+          {
+            id: `not-${Date.now()}`,
+            title: `Resource Request Fulfilled for ${existingRequest.targetDistrict}`,
+            message: `${existingRequest.quantityRequested} units (${existingRequest.sku}) dispatched from ${sourceHub.name} in Demonstration Mode.`,
+            category: 'resource',
+            createdAt: new Date().toISOString(),
+            read: false,
+            targetPage: 'coordination',
+            isDemoRecord: true,
+          },
+          ...previous,
+        ]);
+      }
+
+      setResourceRequests((previous) =>
+        previous.map((request) => (request.id === requestId ? updatedLocal : request))
       );
-      return updatedLocal!;
+      return updatedLocal;
     },
-    [apiConfig]
+    [apiConfig, resourceRequests, supplyHubs]
   );
 
   const markNotificationRead = useCallback(
