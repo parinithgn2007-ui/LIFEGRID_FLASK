@@ -108,11 +108,12 @@ def reverse_geocode_coordinates(latitude: float, longitude: float) -> dict:
 
     if resp.status_code != 200:
         logger.warning(
-            "Reverse geocoding provider returned HTTP %s; "
-            "server=%s; retry_after=%s",
+            "Reverse geocoding returned HTTP %s; "
+            "server=%s; retry_after=%s; response=%s",
             resp.status_code,
             resp.headers.get("Server"),
             resp.headers.get("Retry-After"),
+            resp.text[:300].replace("\n", " "),
         )
 
         return {
