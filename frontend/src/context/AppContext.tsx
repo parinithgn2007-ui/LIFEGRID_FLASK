@@ -106,7 +106,7 @@ function persistDemoWorkspace(workspace: StoredDemoWorkspace): void {
   try {
     localStorage.setItem(DEMO_WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
   } catch {
-    // Demo mode remains usable if browser storage is unavailable.
+    // Keep demo mode usable if browser storage is unavailable or full.
   }
 }
 
@@ -257,8 +257,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [incidentDraft, setIncidentDraft] = useState<IncidentFormDraft | null>(null);
 
-  // Persist demo workspace operations across refreshes in the same browser.
-  // Live Flask mode remains server-backed and is excluded from this local cache.
+  // Persist demo-only workspace state in this browser. Live Flask mode stays server-backed.
   useEffect(() => {
     if (apiConfig.mode !== 'demo') return;
     persistDemoWorkspace({
