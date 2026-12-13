@@ -68,6 +68,48 @@ function getInitialPage(): AppPage {
   return 'landing';
 }
 
+const DEMO_WORKSPACE_STORAGE_KEY = 'lifegrid_demo_workspace_v1';
+
+interface StoredDemoWorkspace {
+  incidents: Incident[];
+  volunteers: VolunteerUnit[];
+  supplyHubs: SupplyHub[];
+  reliefGaps: ReliefGapZone[];
+  notifications: PlatformNotification[];
+  resourceRequests: ResourceRequest[];
+  selectedIncidentId: string | null;
+}
+
+function readDemoWorkspace(): Partial<StoredDemoWorkspace> {
+  try {
+    const raw = localStorage.getItem(DEMO_WORKSPACE_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<StoredDemoWorkspace>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function getDemoWorkspaceDefaults(): StoredDemoWorkspace {
+  const stored = readDemoWorkspace();
+  return {
+    incidents: stored.incidents ?? DEMO_INCIDENTS,
+    volunteers: stored.volunteers ?? DEMO_VOLUNTEERS,
+    supplyHubs: stored.supplyHubs ?? DEMO_SUPPLY_HUBS,
+    reliefGaps: stored.reliefGaps ?? DEMO_RELIEF_GAPS,
+    notifications: stored.notifications ?? DEMO_NOTIFICATIONS,
+    resourceRequests: stored.resourceRequests ?? [],
+    selectedIncidentId: stored.selectedIncidentId ?? DEMO_INCIDENTS[0]?.id ?? null,
+  };
+}
+
+function persistDemoWorkspace(workspace: StoredDemoWorkspace): void {
+  try {
+    localStorage.setItem(DEMO_WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+  } catch {
+    // Keep demo mode usable if browser storage is unavailable or full.
+  }
+}
+
 interface AppContextValue {
   page: AppPage;
   navigate: (nextPage: AppPage) => void;
@@ -178,36 +220,6 @@ interface AppContextValue {
   markAllNotificationsRead: () => Promise<void>;
 }
 
-const DEMO_WORKSPACE_STORAGE_KEY = 'lifegrid_demo_workspace_v1';
-
-interface StoredDemoWorkspace {
-  incidents: Incident[];
-  volunteers: VolunteerUnit[];
-  supplyHubs: SupplyHub[];
-  reliefGaps: ReliefGapZone[];
-  notifications: PlatformNotification[];
-  resourceRequests: ResourceRequest[];
-  selectedIncidentId: string | null;
-  incidentDraft: IncidentFormDraft | null;
-}
-
-function readDemoWorkspace(): Partial<StoredDemoWorkspace> {
-  try {
-    const raw = localStorage.getItem(DEMO_WORKSPACE_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Partial<StoredDemoWorkspace>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function persistDemoWorkspace(workspace: StoredDemoWorkspace): void {
-  try {
-    localStorage.setItem(DEMO_WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
-  } catch {
-    // The demo remains usable if browser storage is disabled or full.
-  }
-}
-
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -222,44 +234,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
-  const [incidents, setIncidents] = useState<Incident[]>(() => {
-    if (getStoredApiConfig().mode !== 'demo') return [];
-    return readDemoWorkspace().incidents ?? DEMO_INCIDENTS;
-  });
-  const [volunteers, setVolunteers] = useState<VolunteerUnit[]>(() => {
-    if (getStoredApiConfig().mode !== 'demo') return [];
-    return readDemoWorkspace().volunteers ?? DEMO_VOLUNTEERS;
-  });
-  const [supplyHubs, setSupplyHubs] = useState<SupplyHub[]>(() => {
-    if (getStoredApiConfig().mode !== 'demo') return [];
-    return readDemoWorkspace().supplyHubs ?? DEMO_SUPPLY_HUBS;
-  });
-  const [reliefGaps, setReliefGaps] = useState<ReliefGapZone[]>(() => {
-    if (getStoredApiConfig().mode !== 'demo') return [];
-    return readDemoWorkspace().reliefGaps ?? DEMO_RELIEF_GAPS;
-  });
-  const [notifications, setNotifications] = useState<PlatformNotification[]>(() => {
-    if (getStoredApiConfig().mode !== 'demo') return [];
-    return readDemoWorkspace().notifications ?? DEMO_NOTIFICATIONS;
-  });
+  const [incidents, setIncidents] = useState<Incident[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().incidents : []
+  );
+  const [volunteers, setVolunteers] = useState<VolunteerUnit[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().volunteers : []
+  );
+  const [supplyHubs, setSupplyHubs] = useState<SupplyHub[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().supplyHubs : []
+  );
+  const [reliefGaps, setReliefGaps] = useState<ReliefGapZone[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().reliefGaps : []
+  );
+  const [notifications, setNotifications] = useState<PlatformNotification[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().notifications : []
+  );
   const [resourceRequests, setResourceRequests] = useState<ResourceRequest[]>(() =>
-    getStoredApiConfig().mode === 'demo'
-      ? readDemoWorkspace().resourceRequests ?? []
-      : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().resourceRequests : []
   );
-  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(() => {
-    if (getStoredApiConfig().mode !== 'demo') return null;
-    const stored = readDemoWorkspace();
-    return stored.selectedIncidentId ?? DEMO_INCIDENTS[0]?.id ?? null;
-  });
-  const [incidentDraft, setIncidentDraft] = useState<IncidentFormDraft | null>(() =>
-    getStoredApiConfig().mode === 'demo'
-      ? readDemoWorkspace().incidentDraft ?? null
-      : null
+  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(() =>
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().selectedIncidentId : null
   );
+  const [incidentDraft, setIncidentDraft] = useState<IncidentFormDraft | null>(null);
 
-  // Demo workflows are intentionally browser-local, but survive reloads.
-  // Live Flask records remain server-backed and are never written to this cache.
+  // Persist demo workflows in this browser. Live Flask data stays server-backed.
   useEffect(() => {
     if (apiConfig.mode !== 'demo') return;
     persistDemoWorkspace({
@@ -270,7 +268,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifications,
       resourceRequests,
       selectedIncidentId,
-      incidentDraft,
     });
   }, [
     apiConfig.mode,
@@ -281,7 +278,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notifications,
     resourceRequests,
     selectedIncidentId,
-    incidentDraft,
   ]);
 
   const navigate = useCallback((nextPage: AppPage) => {
@@ -405,13 +401,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDataError(null);
 
       if (mode === 'demo') {
-        setIncidents(DEMO_INCIDENTS);
-        setVolunteers(DEMO_VOLUNTEERS);
-        setSupplyHubs(DEMO_SUPPLY_HUBS);
-        setReliefGaps(DEMO_RELIEF_GAPS);
-        setNotifications(DEMO_NOTIFICATIONS);
-        setResourceRequests([]);
-        setSelectedIncidentId(DEMO_INCIDENTS[0]?.id ?? null);
+        const demo = getDemoWorkspaceDefaults();
+        setIncidents(demo.incidents);
+        setVolunteers(demo.volunteers);
+        setSupplyHubs(demo.supplyHubs);
+        setReliefGaps(demo.reliefGaps);
+        setNotifications(demo.notifications);
+        setResourceRequests(demo.resourceRequests);
+        setSelectedIncidentId(demo.selectedIncidentId);
       } else {
         setIncidents([]);
         setVolunteers([]);
@@ -450,13 +447,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const next: ApiConfig = { ...apiConfig, mode: 'demo' };
         saveApiConfig(next);
         setApiConfig(next);
-        setIncidents(DEMO_INCIDENTS);
-        setVolunteers(DEMO_VOLUNTEERS);
-        setSupplyHubs(DEMO_SUPPLY_HUBS);
-        setReliefGaps(DEMO_RELIEF_GAPS);
-        setNotifications(DEMO_NOTIFICATIONS);
-        setResourceRequests([]);
-        setSelectedIncidentId(DEMO_INCIDENTS[0]?.id ?? null);
+        const demo = getDemoWorkspaceDefaults();
+        setIncidents(demo.incidents);
+        setVolunteers(demo.volunteers);
+        setSupplyHubs(demo.supplyHubs);
+        setReliefGaps(demo.reliefGaps);
+        setNotifications(demo.notifications);
+        setResourceRequests(demo.resourceRequests);
+        setSelectedIncidentId(demo.selectedIncidentId);
         setDataError(null);
       }
       const defaultPage: Record<UserRole, AppPage> = {
@@ -951,17 +949,98 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return updated;
       }
 
-      let updatedLocal: ResourceRequest | undefined;
-      setResourceRequests((prev) =>
-        prev.map((r) => {
-          if (r.id !== requestId) return r;
-          updatedLocal = { ...r, status: payload.status, notes: payload.notes ?? r.notes };
-          return updatedLocal;
-        })
+      const existingRequest = resourceRequests.find((request) => request.id === requestId);
+      if (!existingRequest) {
+        throw new Error('Resource request could not be found in the demo workspace.');
+      }
+      if (existingRequest.status === 'fulfilled') {
+        throw new Error('This resource request has already been fulfilled.');
+      }
+
+      let updatedLocal: ResourceRequest = {
+        ...existingRequest,
+        status: payload.status,
+        notes: payload.notes ?? existingRequest.notes,
+      };
+
+      if (payload.status === 'fulfilled') {
+        if (existingRequest.status !== 'approved') {
+          throw new Error('Approve the resource request before fulfilling it.');
+        }
+
+        const sourceHubId = payload.hubId || existingRequest.hubId || '';
+        const sourceHub = supplyHubs.find((hub) => hub.id === sourceHubId);
+        if (!sourceHub) {
+          throw new Error('Select a source depot before fulfilling this request.');
+        }
+
+        const sourceItem = sourceHub.items.find((item) => item.sku === existingRequest.sku);
+        if (!sourceItem) {
+          throw new Error(`SKU '${existingRequest.sku}' is not available at ${sourceHub.name}.`);
+        }
+        if (sourceItem.quantityAvailable < existingRequest.quantityRequested) {
+          throw new Error(
+            `Insufficient stock: ${sourceItem.quantityAvailable} available, ${existingRequest.quantityRequested} requested.`
+          );
+        }
+
+        const nextItems = sourceHub.items.map((item) =>
+          item.sku === existingRequest.sku
+            ? {
+                ...item,
+                quantityAvailable: item.quantityAvailable - existingRequest.quantityRequested,
+              }
+            : item
+        );
+        const hasCritical = nextItems.some(
+          (item) => item.quantityAvailable < item.minimumThreshold * 0.6
+        );
+        const hasLow = nextItems.some(
+          (item) => item.quantityAvailable < item.minimumThreshold
+        );
+
+        setSupplyHubs((previous) =>
+          previous.map((hub) =>
+            hub.id === sourceHub.id
+              ? {
+                  ...hub,
+                  items: nextItems,
+                  readinessStatus: hasCritical
+                    ? 'critical_deficit'
+                    : hasLow
+                    ? 'low_stock'
+                    : 'nominal',
+                }
+              : hub
+          )
+        );
+
+        updatedLocal = {
+          ...updatedLocal,
+          hubId: sourceHub.id,
+        };
+
+        setNotifications((previous) => [
+          {
+            id: `not-${Date.now()}`,
+            title: `Resource Request Fulfilled for ${existingRequest.targetDistrict}`,
+            message: `${existingRequest.quantityRequested} units (${existingRequest.sku}) dispatched from ${sourceHub.name} in Demonstration Mode.`,
+            category: 'resource',
+            createdAt: new Date().toISOString(),
+            read: false,
+            targetPage: 'coordination',
+            isDemoRecord: true,
+          },
+          ...previous,
+        ]);
+      }
+
+      setResourceRequests((previous) =>
+        previous.map((request) => (request.id === requestId ? updatedLocal : request))
       );
-      return updatedLocal!;
+      return updatedLocal;
     },
-    [apiConfig]
+    [apiConfig, resourceRequests, supplyHubs]
   );
 
   const markNotificationRead = useCallback(

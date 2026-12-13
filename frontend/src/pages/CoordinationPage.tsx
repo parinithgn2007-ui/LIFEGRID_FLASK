@@ -959,16 +959,6 @@ export const CoordinationPage: React.FC = () => {
                         >
                           Approve
                         </button>
-                        {selectedHub && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleReviewRequest(req.id, 'fulfilled')}
-                            className="px-3 py-1.5 font-semibold bg-navy-900 text-white rounded-md hover:bg-navy-800 disabled:opacity-50"
-                          >
-                            Fulfill
-                          </button>
-                        )}
                         <button
                           type="button"
                           disabled={busy}
@@ -977,6 +967,21 @@ export const CoordinationPage: React.FC = () => {
                         >
                           Reject
                         </button>
+                      </div>
+                    )}
+                    {isAdmin && req.status === 'approved' && (
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy || !selectedHub}
+                          onClick={() => void handleReviewRequest(req.id, 'fulfilled')}
+                          className="px-3 py-1.5 font-semibold bg-navy-900 text-white rounded-md hover:bg-navy-800 disabled:opacity-50"
+                        >
+                          Fulfill
+                        </button>
+                        <span className="text-[10px] text-slate-500">
+                          {selectedHub ? `Deducts stock from ${selectedHub.name}` : 'Select a depot to fulfill'}
+                        </span>
                       </div>
                     )}
                   </div>
