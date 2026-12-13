@@ -120,8 +120,8 @@ export const WorkspaceShell: React.FC<{
     : 'Karnataka Emergency Operations';
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-navy-950 text-slate-100">
-      <div className="px-5 py-4 border-b border-navy-800 flex items-center justify-between">
+    <div className="flex flex-col h-full bg-[linear-gradient(180deg,#071629_0%,#0b1f38_55%,#08172a_100%)] text-slate-100">
+      <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
         <button
           type="button"
           onClick={() => navigate('landing')}
@@ -165,8 +165,8 @@ export const WorkspaceShell: React.FC<{
                     }}
                     className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
                       active
-                        ? 'bg-teal-600 text-white'
-                        : 'text-slate-300 hover:bg-navy-800/80 hover:text-white'
+                        ? 'bg-teal-400 text-navy-950 shadow-lg shadow-teal-950/20'
+                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 truncate">
@@ -192,7 +192,7 @@ export const WorkspaceShell: React.FC<{
         ))}
       </div>
 
-      <div className="p-4 border-t border-navy-800 space-y-3">
+      <div className="p-4 border-t border-white/10 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 text-xs text-slate-300 space-y-0.5">
             <p className="font-semibold text-white truncate">
@@ -299,7 +299,7 @@ export const WorkspaceShell: React.FC<{
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen bg-[#f3f6fa] flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-64 shrink-0 border-r border-navy-900">
         <div className="sticky top-0 h-screen">{renderSidebarContent()}</div>
@@ -320,7 +320,7 @@ export const WorkspaceShell: React.FC<{
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-4 shadow-sm shadow-slate-900/[0.02]">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -380,7 +380,7 @@ export const WorkspaceShell: React.FC<{
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-7 max-w-[1500px] w-full mx-auto">
           {renderMainBody()}
         </main>
       </div>
