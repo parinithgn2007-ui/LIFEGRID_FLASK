@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ArrowRight,
   Bot,
+  CheckCircle2,
   Languages,
   MapPin,
   Radar,
@@ -14,7 +15,7 @@ import { AppPage } from '../types/lifegrid';
 import { ResilientImage } from '../components/SharedUi';
 
 export const LandingPage: React.FC = () => {
-  const { navigate, user } = useApp();
+  const { navigate, user, loginWithDemoRole } = useApp();
 
   const openModule = (target: AppPage) => {
     if (user) {
@@ -27,114 +28,101 @@ export const LandingPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-white text-slate-900">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
           <button
             type="button"
             onClick={() => navigate('landing')}
-            className="font-display text-lg font-bold tracking-tight text-navy-950 whitespace-nowrap shrink-0"
+            className="group flex shrink-0 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+            aria-label="LIFEGRID AI home"
           >
-            LIFEGRID AI
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-navy-900 text-teal-300 shadow-lg shadow-navy-900/15">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span>
+              <span className="block font-display text-lg font-extrabold leading-tight tracking-tight text-navy-950">LIFEGRID<span className="text-teal-700">.</span></span>
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Community response network</span>
+            </span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
-            <a
-              href="#capabilities"
-              className="hover:text-navy-900 transition-colors whitespace-nowrap shrink-0"
-            >
-              Capabilities
-            </a>
-            <a
-              href="#field-operations"
-              className="hover:text-navy-900 transition-colors whitespace-nowrap shrink-0"
-            >
-              Field Operations
-            </a>
-            <a
-              href="#relief-radar"
-              className="hover:text-navy-900 transition-colors whitespace-nowrap shrink-0"
-            >
-              Relief Radar
-            </a>
-            <a
-              href="#governance"
-              className="hover:text-navy-900 transition-colors whitespace-nowrap shrink-0"
-            >
-              Governance
-            </a>
+          <nav className="hidden items-center gap-8 text-sm font-semibold text-slate-600 lg:flex" aria-label="Main navigation">
+            <a href="#capabilities" className="transition-colors hover:text-teal-700">Capabilities</a>
+            <a href="#field-operations" className="transition-colors hover:text-teal-700">Field Operations</a>
+            <a href="#relief-radar" className="transition-colors hover:text-teal-700">Relief Radar</a>
+            <a href="#governance" className="transition-colors hover:text-teal-700">Governance</a>
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => loginWithDemoRole('admin')}
+              className="hidden rounded-xl px-4 py-2.5 text-sm font-semibold text-navy-900 transition-colors hover:bg-slate-100 sm:inline-flex"
+            >
+              Explore demo
+            </button>
             <button
               type="button"
               onClick={() => (user ? navigate(user.role) : navigate('auth'))}
-              className="px-4 py-2 text-xs font-semibold text-white bg-navy-900 rounded-lg hover:bg-navy-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-900/15 transition-all hover:-translate-y-0.5 hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
             >
-              {user ? 'Open Console' : 'Sign In'}
+              {user ? 'Open workspace' : 'Sign in'}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Hero Split */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-14 lg:pt-14 lg:pb-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-          <div className="lg:col-span-6 flex flex-col justify-center py-2">
-            <p className="text-xs font-medium text-teal-700 mb-3">
-              India Disaster Response · Citizen, Volunteer & District SEOC Coordination
-            </p>
-            <h1
-              className="font-display font-bold tracking-tight text-navy-950 leading-[1.08] max-w-xl"
-              style={{
-                fontSize: 'clamp(2.25rem, 4vw, 3.5rem)',
-                textWrap: 'balance',
-              }}
-            >
-              Coordinate emergency response and relief supplies across every district.
-            </h1>
-            <p className="mt-5 text-base text-slate-600 leading-relaxed max-w-xl">
-              LIFEGRID AI connects citizens, verified field volunteers, and district command
-              centres in real time. Report incidents with geotagged photos, surface underserved
-              wards through Relief Gap Radar, and triage requests in Kannada and English.
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center gap-4">
-              <button
-                type="button"
-                onClick={() => (user ? navigate(user.role) : navigate('auth'))}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-navy-900 rounded-lg hover:bg-navy-800 transition-colors whitespace-nowrap"
-              >
-                {user ? 'Open Operations Console' : 'Launch Operations Console'}
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => openModule('map')}
-                className="px-4 py-3 text-sm font-semibold text-teal-700 hover:text-teal-800 transition-colors whitespace-nowrap"
-              >
-                Explore Incident Map
-              </button>
-            </div>
+        <section className="relative isolate flex min-h-[620px] items-center overflow-hidden bg-navy-950 sm:min-h-[700px] lg:min-h-[760px]">
+          <div className="absolute inset-0 -z-20">
+            <ResilientImage
+              src={DEMO_IMAGES.heroCommand}
+              alt=""
+              aria-hidden="true"
+              className="h-full w-full object-cover object-center"
+            />
           </div>
-
-          <div className="lg:col-span-6">
-            <div className="relative h-72 sm:h-96 lg:h-full min-h-[360px] rounded-xl overflow-hidden border border-slate-200 bg-navy-950">
-              <ResilientImage
-                src={DEMO_IMAGES.heroCommand}
-                alt="Indian emergency operations coordinators reviewing district incident maps and supply tables"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-x-0 bottom-0 bg-navy-950/90 border-t border-navy-800 p-5 sm:p-6">
-                <p className="text-xs text-teal-300 font-medium">
-                  District Emergency Operations Centre · Multi-Agency Dispatch
-                </p>
-                <p className="text-sm text-white font-medium mt-1">
-                  Unified situational awareness across civil defence, 108 medical units, and depot inventory.
-                </p>
+          <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(5,16,31,0.94)_0%,rgba(5,20,39,0.82)_48%,rgba(5,20,39,0.42)_100%)]" />
+          <div className="absolute inset-0 -z-10 bg-[linear-gradient(0deg,rgba(5,16,31,0.65)_0%,transparent_45%,rgba(5,16,31,0.18)_100%)]" />
+          <div className="pointer-events-none absolute inset-0 -z-10 opacity-[0.12] [background-image:linear-gradient(rgba(255,255,255,0.28)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.28)_1px,transparent_1px)] [background-size:54px_54px]" />
+          <div className="mx-auto w-full max-w-7xl px-4 py-24 sm:px-6 sm:py-28 lg:px-8 lg:py-32">
+            <div className="max-w-3xl">
+              <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-teal-300/25 bg-teal-300/10 px-4 py-2 text-xs font-semibold tracking-wide text-teal-100 shadow-lg shadow-black/10 backdrop-blur-sm">
+                <span className="h-2 w-2 rounded-full bg-teal-300 shadow-[0_0_12px_rgba(94,234,212,0.9)]" />
+                A community-first emergency coordination platform
+              </div>
+              <h1 className="max-w-3xl font-display text-[clamp(2.8rem,6.3vw,5.7rem)] font-extrabold leading-[1.02] tracking-[-0.05em] text-white">
+                When every moment matters, <span className="text-teal-300">coordinate together.</span>
+              </h1>
+              <p className="mt-7 max-w-2xl text-base leading-8 text-slate-200 sm:text-lg sm:leading-9">
+                LIFEGRID helps citizens, volunteers and response teams bring incident reports,
+                local resources and field coordination into one shared workspace.
+              </p>
+              <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => (user ? navigate(user.role) : navigate('auth'))}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-400 px-6 py-3.5 text-sm font-bold text-navy-950 shadow-xl shadow-black/20 transition-all hover:-translate-y-0.5 hover:bg-teal-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-navy-950"
+                >
+                  Enter LIFEGRID
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loginWithDemoRole('admin')}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/30 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white shadow-lg backdrop-blur-sm transition-colors hover:bg-white/20"
+                >
+                  <MapPin className="h-4 w-4 text-teal-300" aria-hidden="true" />
+                  Explore demo workspace
+                </button>
+              </div>
+              <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs font-medium text-slate-200">
+                <span className="inline-flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-teal-300" /> Human-reviewed reports</span>
+                <span className="inline-flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-teal-300" /> Role-based coordination</span>
+                <span className="inline-flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-teal-300" /> Kannada + English</span>
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
         {/* Full-Width 4-Column Operational Strip Below Hero */}
         <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-xl bg-slate-50 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
@@ -175,6 +163,7 @@ export const LandingPage: React.FC = () => {
             </p>
           </div>
         </div>
+
       </section>
 
       {/* Capabilities Asymmetric Bento Grid */}

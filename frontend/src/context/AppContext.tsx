@@ -68,6 +68,48 @@ function getInitialPage(): AppPage {
   return 'landing';
 }
 
+const DEMO_WORKSPACE_STORAGE_KEY = 'lifegrid_demo_workspace_v1';
+
+interface StoredDemoWorkspace {
+  incidents: Incident[];
+  volunteers: VolunteerUnit[];
+  supplyHubs: SupplyHub[];
+  reliefGaps: ReliefGapZone[];
+  notifications: PlatformNotification[];
+  resourceRequests: ResourceRequest[];
+  selectedIncidentId: string | null;
+}
+
+function readDemoWorkspace(): Partial<StoredDemoWorkspace> {
+  try {
+    const raw = localStorage.getItem(DEMO_WORKSPACE_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<StoredDemoWorkspace>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function getDemoWorkspaceDefaults(): StoredDemoWorkspace {
+  const stored = readDemoWorkspace();
+  return {
+    incidents: stored.incidents ?? DEMO_INCIDENTS,
+    volunteers: stored.volunteers ?? DEMO_VOLUNTEERS,
+    supplyHubs: stored.supplyHubs ?? DEMO_SUPPLY_HUBS,
+    reliefGaps: stored.reliefGaps ?? DEMO_RELIEF_GAPS,
+    notifications: stored.notifications ?? DEMO_NOTIFICATIONS,
+    resourceRequests: stored.resourceRequests ?? [],
+    selectedIncidentId: stored.selectedIncidentId ?? DEMO_INCIDENTS[0]?.id ?? null,
+  };
+}
+
+function persistDemoWorkspace(workspace: StoredDemoWorkspace): void {
+  try {
+    localStorage.setItem(DEMO_WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+  } catch {
+    // Keep demo mode usable if browser storage is unavailable or full.
+  }
+}
+
 interface AppContextValue {
   page: AppPage;
   navigate: (nextPage: AppPage) => void;
@@ -193,25 +235,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dataError, setDataError] = useState<string | null>(null);
 
   const [incidents, setIncidents] = useState<Incident[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().incidents : []
   );
   const [volunteers, setVolunteers] = useState<VolunteerUnit[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_VOLUNTEERS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().volunteers : []
   );
   const [supplyHubs, setSupplyHubs] = useState<SupplyHub[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_SUPPLY_HUBS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().supplyHubs : []
   );
   const [reliefGaps, setReliefGaps] = useState<ReliefGapZone[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_RELIEF_GAPS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().reliefGaps : []
   );
   const [notifications, setNotifications] = useState<PlatformNotification[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_NOTIFICATIONS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().notifications : []
   );
-  const [resourceRequests, setResourceRequests] = useState<ResourceRequest[]>([]);
+  const [resourceRequests, setResourceRequests] = useState<ResourceRequest[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().resourceRequests : []
+  );
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS[0]?.id ?? null : null
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().selectedIncidentId : null
   );
   const [incidentDraft, setIncidentDraft] = useState<IncidentFormDraft | null>(null);
+
+  // Persist demo-only operations in this browser. Live Flask data remains server-backed.
+  useEffect(() => {
+    if (apiConfig.mode !== 'demo') return;
+    persistDemoWorkspace({
+      incidents,
+      volunteers,
+      supplyHubs,
+      reliefGaps,
+      notifications,
+      resourceRequests,
+      selectedIncidentId,
+    });
+  }, [
+    apiConfig.mode,
+    incidents,
+    volunteers,
+    supplyHubs,
+    reliefGaps,
+    notifications,
+    resourceRequests,
+    selectedIncidentId,
+  ]);
 
   const navigate = useCallback((nextPage: AppPage) => {
     setPage(nextPage);
@@ -334,13 +401,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDataError(null);
 
       if (mode === 'demo') {
-        setIncidents(DEMO_INCIDENTS);
-        setVolunteers(DEMO_VOLUNTEERS);
-        setSupplyHubs(DEMO_SUPPLY_HUBS);
-        setReliefGaps(DEMO_RELIEF_GAPS);
-        setNotifications(DEMO_NOTIFICATIONS);
-        setResourceRequests([]);
-        setSelectedIncidentId(DEMO_INCIDENTS[0]?.id ?? null);
+        const demo = getDemoWorkspaceDefaults();
+        setIncidents(demo.incidents);
+        setVolunteers(demo.volunteers);
+        setSupplyHubs(demo.supplyHubs);
+        setReliefGaps(demo.reliefGaps);
+        setNotifications(demo.notifications);
+        setResourceRequests(demo.resourceRequests);
+        setSelectedIncidentId(demo.selectedIncidentId);
       } else {
         setIncidents([]);
         setVolunteers([]);
@@ -379,13 +447,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const next: ApiConfig = { ...apiConfig, mode: 'demo' };
         saveApiConfig(next);
         setApiConfig(next);
-        setIncidents(DEMO_INCIDENTS);
-        setVolunteers(DEMO_VOLUNTEERS);
-        setSupplyHubs(DEMO_SUPPLY_HUBS);
-        setReliefGaps(DEMO_RELIEF_GAPS);
-        setNotifications(DEMO_NOTIFICATIONS);
-        setResourceRequests([]);
-        setSelectedIncidentId(DEMO_INCIDENTS[0]?.id ?? null);
+        const demo = getDemoWorkspaceDefaults();
+        setIncidents(demo.incidents);
+        setVolunteers(demo.volunteers);
+        setSupplyHubs(demo.supplyHubs);
+        setReliefGaps(demo.reliefGaps);
+        setNotifications(demo.notifications);
+        setResourceRequests(demo.resourceRequests);
+        setSelectedIncidentId(demo.selectedIncidentId);
         setDataError(null);
       }
       const defaultPage: Record<UserRole, AppPage> = {
