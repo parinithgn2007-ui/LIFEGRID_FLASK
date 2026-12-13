@@ -1,5 +1,6 @@
 from io import BytesIO
 import logging
+import cloudinary.exceptions
 import cloudinary.uploader
 from flask import current_app
 from sqlalchemy import or_
@@ -25,12 +26,26 @@ ADMIN_ONLY_CATEGORIES = {"admin-uploads", "resources"}
 VOLUNTEER_OR_ADMIN_CATEGORIES = {"volunteers"}
 
 
+PLACEHOLDER_VALUES = {
+    "your-cloud-name",
+    "your-cloudinary-api-key",
+    "your-cloudinary-api-secret",
+}
+
+
 def _get_cloudinary_auth() -> dict[str, str]:
     cloud_name = (current_app.config.get("CLOUDINARY_CLOUD_NAME") or "").strip()
     api_key = (current_app.config.get("CLOUDINARY_API_KEY") or "").strip()
     api_secret = (current_app.config.get("CLOUDINARY_API_SECRET") or "").strip()
 
-    if not cloud_name or not api_key or not api_secret:
+    if (
+        not cloud_name
+        or not api_key
+        or not api_secret
+        or cloud_name in PLACEHOLDER_VALUES
+        or api_key in PLACEHOLDER_VALUES
+        or api_secret in PLACEHOLDER_VALUES
+    ):
         raise ApiError(
             "Cloudinary storage credentials are not configured on the server.",
             503,
@@ -71,18 +86,29 @@ def _build_folder(category: str) -> str:
     return f"{root}/{category}" if root else category
 
 
-def _cloudinary_upload(raw_bytes: bytes, folder: str, auth: dict[str, str]) -> dict:
+def _cloudinary_upload(
+    raw_bytes: bytes, folder: str, filename: str, auth: dict[str, str]
+) -> dict:
     try:
         result = cloudinary.uploader.upload(
             BytesIO(raw_bytes),
+            filename=filename,
             folder=folder,
             resource_type="image",
             unique_filename=True,
             overwrite=False,
+            timeout=25,
             cloud_name=auth["cloud_name"],
             api_key=auth["api_key"],
             api_secret=auth["api_secret"],
         )
+    except cloudinary.exceptions.AuthorizationRequired as exc:
+        logger.warning("Cloudinary authorization failed: %s", type(exc).__name__)
+        raise ApiError(
+            "Cloudinary authentication failed. Verify CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.",
+            502,
+            "storage_auth_failed",
+        ) from exc
     except Exception as exc:
         logger.warning("Cloudinary upload failed: %s", type(exc).__name__)
         raise ApiError("Image upload to Cloudinary failed.", 502, "storage_upload_failed") from exc
@@ -147,9 +173,18 @@ def upload_media_asset(
         linked_incident = db.session.get(Incident, clean_entity_id)
         if not linked_incident:
             raise ApiError("Linked incident not found.", 404, "not_found")
-        if user.role != "admin" and linked_incident.reporter_id != user.id:
+        is_assigned_volunteer = False
+        if user.role == "volunteer" and linked_incident.assigned_volunteer_id:
+            vol_prof = VolunteerProfile.query.filter_by(user_id=user.id).first()
+            if vol_prof and vol_prof.id == linked_incident.assigned_volunteer_id:
+                is_assigned_volunteer = True
+        if (
+            user.role != "admin"
+            and linked_incident.reporter_id != user.id
+            and not is_assigned_volunteer
+        ):
             raise ApiError(
-                "You can only attach photos to incidents you reported.",
+                "You can only attach photos to incidents you reported or are assigned to.",
                 403,
                 "forbidden",
             )
@@ -157,7 +192,7 @@ def upload_media_asset(
     raw_bytes, mime_type, safe_name, (width, height) = validate_uploaded_image(file_obj)
     auth = _get_cloudinary_auth()
     folder = _build_folder(clean_category)
-    cloud_res = _cloudinary_upload(raw_bytes, folder, auth)
+    cloud_res = _cloudinary_upload(raw_bytes, folder, safe_name, auth)
 
     asset = MediaAsset(
         owner_id=user.id,
@@ -257,7 +292,7 @@ def replace_media_asset(
     raw_bytes, mime_type, safe_name, (width, height) = validate_uploaded_image(file_obj)
     auth = _get_cloudinary_auth()
     folder = _build_folder(asset.category)
-    cloud_res = _cloudinary_upload(raw_bytes, folder, auth)
+    cloud_res = _cloudinary_upload(raw_bytes, folder, safe_name, auth)
 
     old_public_id = asset.public_id
     old_resource_type = asset.resource_type

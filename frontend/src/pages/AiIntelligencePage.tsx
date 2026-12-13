@@ -19,9 +19,11 @@ import {
   DEMO_SITUATION_SUMMARY,
   DEMO_SMART_MATCHES,
 } from '../data/demoData';
+import { DISTRICT_COORDS, DISTRICT_NAMES } from '../data/districts';
 import { lifegridFlaskApi } from '../services/lifegridApi';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 import {
+  AlertBanner,
   ResilientImage,
   SeverityText,
   formatCategoryLabel,
@@ -87,7 +89,8 @@ export const AiIntelligencePage: React.FC = () => {
     incidents,
     user,
     assignVolunteerToIncident,
-    createIncident,
+    setSelectedIncidentId,
+    setIncidentDraft,
     navigate,
   } = useApp();
 
@@ -105,6 +108,8 @@ export const AiIntelligencePage: React.FC = () => {
   const [dupTitle, setDupTitle] = useState(
     'Tree uprooted blocking Bellandur Outer Ring Road service lane'
   );
+  const [dupDescription, setDupDescription] = useState('');
+  const [dupDistrict, setDupDistrict] = useState(user?.district || 'Bengaluru Urban');
   const [dupResult, setDupResult] = useState<AiDuplicateCandidate[] | null>(null);
 
   // 3. Situation summary state
@@ -235,15 +240,20 @@ export const AiIntelligencePage: React.FC = () => {
   };
 
   const handleDuplicateCheck = async () => {
+    if (!dupTitle.trim() && !dupDescription.trim()) {
+      setModuleError('Enter a report headline or description to check for duplicates.');
+      return;
+    }
     setBusy(true);
     setModuleError(null);
+    const coords = DISTRICT_COORDS[dupDistrict] || { lat: 20.5937, lng: 78.9629 };
     try {
       if (apiConfig.mode === 'live_flask') {
         const res = await lifegridFlaskApi.ai.checkDuplicates(apiConfig, {
-          title: dupTitle,
-          description: dupTitle,
-          latitude: 12.9279,
-          longitude: 77.6762,
+          title: dupTitle.trim(),
+          description: (dupDescription || dupTitle).trim(),
+          latitude: coords.lat,
+          longitude: coords.lng,
         });
         setDupResult(res);
       } else {
@@ -344,6 +354,13 @@ export const AiIntelligencePage: React.FC = () => {
   };
 
   const handleApproveMatch = async (match: AiSmartMatchSuggestion) => {
+    if (
+      !window.confirm(
+        `Approve advisory dispatch of ${match.suggestedVolunteerName} to "${match.incidentTitle}"?`
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     setModuleError(null);
     try {
@@ -438,47 +455,20 @@ export const AiIntelligencePage: React.FC = () => {
     }
   };
 
-  const handleCreateDraftIncident = async () => {
+  const handleSendDraftToIncidentForm = () => {
     if (!imageAnalysis) return;
-    setBusy(true);
-    setModuleError(null);
-    try {
-      let imageUrl: string | undefined = selectedFile ? undefined : selectedImageUrl;
-      let imageAssetId: string | undefined;
-
-      if (apiConfig.mode === 'live_flask' && selectedFile) {
-        const uploaded = await lifegridFlaskApi.media.upload(apiConfig, {
-          file: selectedFile,
-          category: 'incidents',
-        });
-        imageUrl = uploaded.secureUrl;
-        imageAssetId = uploaded.id;
-      }
-
-      const created = await createIncident({
-        title: `Photo-assisted ${formatCategoryLabel(imageAnalysis.suggestedCategory)} report`,
-        description: imageAnalysis.draftDescription,
-        category: imageAnalysis.suggestedCategory,
-        severity: imageAnalysis.suggestedSeverity,
-        district: user?.district || 'Bengaluru Urban',
-        ward: 'AI Photo Intake',
-        address: 'Geotagged Field Attachment',
-        latitude: 12.94,
-        longitude: 77.62,
-        reportedBy: user?.fullName || 'Coordinator',
-        reporterPhone: user?.phone || '+91 98450 41209',
-        affectedPeople: 45,
-        imageUrl,
-        imageAssetId,
-      });
-      setDraftSavedNotice(`Created incident ${created.referenceCode} from photo analysis.`);
-    } catch (err) {
-      setModuleError(
-        err instanceof Error ? err.message : 'Failed to create incident from photo.'
-      );
-    } finally {
-      setBusy(false);
-    }
+    setIncidentDraft({
+      title: `Photo-assisted ${formatCategoryLabel(imageAnalysis.suggestedCategory)} report`,
+      description: imageAnalysis.draftDescription,
+      category: imageAnalysis.suggestedCategory,
+      severity: imageAnalysis.suggestedSeverity,
+      district: user?.district || 'Bengaluru Urban',
+      imageUrl: selectedFile ? undefined : selectedImageUrl,
+    });
+    setDraftSavedNotice(
+      'Draft sent to Incident Reporting form. Attach GPS location and submit when ready.'
+    );
+    navigate('incidents');
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
@@ -538,16 +528,18 @@ export const AiIntelligencePage: React.FC = () => {
             <p className="text-xs font-medium text-teal-700">
               Decision Intelligence ·{' '}
               {apiConfig.mode === 'live_flask'
-                ? `Connected to ${apiConfig.baseUrl}`
-                : 'Demonstration Preview (Configure Flask URL in Settings for live LLM inference)'}
+                ? 'Advisory Support · Human Approval Required'
+                : 'Development Preview · Local Demonstration Data'}
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-navy-950 mt-1">
               AI Intelligence Dashboard
             </h1>
           </div>
-          <span className="font-mono text-xs text-slate-500">
-            Endpoint: {currentMeta.endpoint}
-          </span>
+          {import.meta.env.DEV && user?.role === 'admin' && (
+            <span className="font-mono text-xs text-slate-500">
+              Endpoint: {currentMeta.endpoint}
+            </span>
+          )}
         </div>
 
         {/* 8-Module Navigation Strip */}
@@ -582,9 +574,11 @@ export const AiIntelligencePage: React.FC = () => {
         </div>
 
         {moduleError && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-xs text-red-800">
-            {moduleError}
-          </div>
+          <AlertBanner
+            tone="error"
+            message={moduleError}
+            onDismiss={() => setModuleError(null)}
+          />
         )}
 
         {/* Module 1: Incident Classification */}
@@ -619,7 +613,11 @@ export const AiIntelligencePage: React.FC = () => {
                 <div className="space-y-4 text-xs">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                     <span className="font-semibold text-navy-900">
-                      {classifyResult.isDemoOutput ? 'Demonstration Classification' : 'Flask AI Output'}
+                      {classifyResult.isDemoOutput
+                        ? 'Demonstration Classification'
+                        : classifyResult.provider === 'gemini'
+                        ? 'Gemini AI Recommendation (Advisory)'
+                        : 'Heuristic Fallback (Advisory)'}
                     </span>
                     <span className="font-mono font-semibold text-teal-700 tabular-nums">
                       Confidence: {classifyResult.confidence}%
@@ -640,6 +638,12 @@ export const AiIntelligencePage: React.FC = () => {
                     </div>
                   </div>
                   <div>
+                    <span className="text-slate-500 block">Suggested Headline</span>
+                    <span className="font-medium text-navy-950 mt-0.5 block">
+                      {classifyResult.suggestedTitle}
+                    </span>
+                  </div>
+                  <div>
                     <span className="text-slate-500 block">Recommended Agency</span>
                     <span className="font-semibold text-teal-800 mt-0.5 block">
                       {classifyResult.recommendedAgency}
@@ -650,6 +654,27 @@ export const AiIntelligencePage: React.FC = () => {
                     <span className="text-navy-900 mt-0.5 block">
                       {classifyResult.extractedEntities.join(' · ')}
                     </span>
+                  </div>
+                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500">
+                      Advisory only — human review required
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIncidentDraft({
+                          title: classifyResult.suggestedTitle,
+                          description: classifyText,
+                          category: classifyResult.predictedCategory,
+                          severity: classifyResult.predictedSeverity,
+                          district: user?.district || 'Bengaluru Urban',
+                        });
+                        navigate('incidents');
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold bg-teal-700 text-white rounded-lg hover:bg-teal-800"
+                    >
+                      Use in Incident Form
+                    </button>
                   </div>
                 </div>
               ) : (
@@ -674,18 +699,40 @@ export const AiIntelligencePage: React.FC = () => {
                 event.
               </p>
             </div>
-            <div className="flex flex-col sm:flex-row gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
               <input
                 type="text"
                 value={dupTitle}
                 onChange={(e) => setDupTitle(e.target.value)}
-                className="flex-1 px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                placeholder="Incident headline to scan..."
+                className="lg:col-span-5 px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
               />
+              <input
+                type="text"
+                value={dupDescription}
+                onChange={(e) => setDupDescription(e.target.value)}
+                placeholder="Optional field description..."
+                className="lg:col-span-3 px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+              />
+              <input
+                type="text"
+                list="ai-dup-india-districts"
+                value={dupDistrict}
+                onChange={(e) => setDupDistrict(e.target.value)}
+                aria-label="Scan district centroid"
+                placeholder="Any Indian District"
+                className="lg:col-span-2 px-3 py-2.5 text-xs border border-slate-300 rounded-lg bg-white"
+              />
+              <datalist id="ai-dup-india-districts">
+                {DISTRICT_NAMES.map((d) => (
+                  <option key={d} value={d} />
+                ))}
+              </datalist>
               <button
                 type="button"
                 onClick={handleDuplicateCheck}
                 disabled={busy}
-                className="px-4 py-2.5 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800 whitespace-nowrap"
+                className="lg:col-span-2 px-4 py-2.5 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800 disabled:opacity-60 whitespace-nowrap"
               >
                 {busy ? 'Scanning...' : 'Scan Active Incidents'}
               </button>
@@ -695,7 +742,7 @@ export const AiIntelligencePage: React.FC = () => {
               <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
                 {dupResult.length === 0 ? (
                   <p className="p-5 text-xs text-slate-600">
-                    No spatial or semantic duplicates detected within 2 km.
+                    No spatial or semantic duplicate incidents found near {dupDistrict}.
                   </p>
                 ) : (
                   dupResult.map((cand) => (
@@ -712,10 +759,13 @@ export const AiIntelligencePage: React.FC = () => {
                       </div>
                       <button
                         type="button"
-                        onClick={() => navigate('incidents')}
+                        onClick={() => {
+                          setSelectedIncidentId(cand.incidentId);
+                          navigate('incidents');
+                        }}
                         className="px-3.5 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-navy-900 rounded-lg shrink-0"
                       >
-                        Inspect Cluster
+                        Inspect Incident
                       </button>
                     </div>
                   ))
@@ -738,16 +788,22 @@ export const AiIntelligencePage: React.FC = () => {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <select
+                <input
+                  type="text"
+                  list="ai-summary-india-districts"
                   value={summaryDistrict}
                   onChange={(e) => setSummaryDistrict(e.target.value)}
-                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="Karnataka Multi-District Corridor">All Active Districts</option>
-                  <option value="Kodagu">Kodagu</option>
-                  <option value="Bengaluru Urban">Bengaluru Urban</option>
-                  <option value="Dakshina Kannada">Dakshina Kannada</option>
-                </select>
+                  aria-label="Summary region or district"
+                  placeholder="Any Indian District or All Active"
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white w-56"
+                />
+                <datalist id="ai-summary-india-districts">
+                  <option value="Karnataka Multi-District Corridor" />
+                  <option value="All India Active Districts" />
+                  {DISTRICT_NAMES.map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
                 <select
                   value={summaryWindow}
                   onChange={(e) => setSummaryWindow(Number(e.target.value))}
@@ -1036,8 +1092,8 @@ export const AiIntelligencePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleTranslate}
-                  disabled={busy}
-                  className="px-4 py-2 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800"
+                  disabled={busy || !bilingualInput.trim()}
+                  className="px-4 py-2 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800 disabled:opacity-50"
                 >
                   {busy ? 'Translating...' : 'Translate & Assess Urgency'}
                 </button>
@@ -1101,6 +1157,11 @@ export const AiIntelligencePage: React.FC = () => {
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (!f) return;
+                      if (f.size > 5 * 1024 * 1024) {
+                        setModuleError('Image exceeds 5 MB limit for AI photo analysis.');
+                        return;
+                      }
+                      setModuleError(null);
                       setSelectedFile(f);
                       setSelectedImageUrl(URL.createObjectURL(f));
                     }}
@@ -1170,13 +1231,13 @@ export const AiIntelligencePage: React.FC = () => {
                     <p className="text-teal-800 font-semibold">{draftSavedNotice}</p>
                   )}
 
-                  <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
+                  <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={handleCreateDraftIncident}
+                      onClick={handleSendDraftToIncidentForm}
                       className="px-4 py-2 font-semibold bg-teal-700 text-white rounded-lg hover:bg-teal-800"
                     >
-                      Create Incident from Photo
+                      Prefill Incident Report Form
                     </button>
                     <button
                       type="button"
@@ -1199,7 +1260,7 @@ export const AiIntelligencePage: React.FC = () => {
 
         {/* Module 8: Conversational AI Interface */}
         {activeModule === 'chat' && (
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col h-[520px]">
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col h-[460px] sm:h-[520px]">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Bot className="w-5 h-5 text-teal-700" aria-hidden="true" />
@@ -1209,8 +1270,8 @@ export const AiIntelligencePage: React.FC = () => {
                   </h2>
                   <p className="text-xs text-slate-500">
                     {apiConfig.mode === 'live_flask'
-                      ? 'Connected to Flask /ai/chat endpoint'
-                      : 'Demonstration Mode · Grounded in local demo incident telemetry'}
+                      ? 'Advisory operational assistant · Coordinator approval required'
+                      : 'Development Preview · Local demonstration telemetry'}
                   </p>
                 </div>
               </div>
@@ -1237,12 +1298,37 @@ export const AiIntelligencePage: React.FC = () => {
                 >
                   <p className="leading-relaxed">{msg.text}</p>
                   {msg.referencedIncidentIds && msg.referencedIncidentIds.length > 0 && (
-                    <p className="text-xs text-teal-700 font-mono mt-2">
-                      Referenced: {msg.referencedIncidentIds.join(' · ')}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      <span className="text-xs text-slate-500">Referenced:</span>
+                      {msg.referencedIncidentIds.map((refCode) => {
+                        const matched = incidents.find((i) => i.referenceCode === refCode);
+                        return matched ? (
+                          <button
+                            key={refCode}
+                            type="button"
+                            onClick={() => {
+                              setSelectedIncidentId(matched.id);
+                              navigate('incidents');
+                            }}
+                            className="text-xs font-mono font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded hover:bg-teal-100"
+                          >
+                            {refCode}
+                          </button>
+                        ) : (
+                          <span key={refCode} className="text-xs font-mono text-teal-700">
+                            {refCode}
+                          </span>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               ))}
+              {busy && activeModule === 'chat' && (
+                <div className="max-w-xs rounded-xl p-3 text-xs bg-white border border-slate-200 text-slate-500">
+                  Analyzing live database telemetry...
+                </div>
+              )}
             </div>
 
             <form

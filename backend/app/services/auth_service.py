@@ -4,6 +4,10 @@ from flask_jwt_extended import create_access_token
 
 from app.extensions import db
 from app.models import User, VolunteerProfile
+from app.services.email_service import (
+    send_account_security_email,
+    send_registration_welcome_email,
+)
 from app.utils.errors import ApiError
 
 ALLOWED_ROLES = {"citizen", "volunteer", "admin"}
@@ -116,6 +120,8 @@ def register_user(payload: dict) -> dict:
 
     db.session.commit()
 
+    send_registration_welcome_email(user)
+
     token = create_access_token(identity=user.id, additional_claims={"role": user.role})
     return {"access_token": token, "user": user.to_dict()}
 
@@ -201,4 +207,87 @@ def update_user_profile(user: User, payload: dict) -> dict:
             linked_volunteer.availability = user.availability
 
     db.session.commit()
+
+    changed_security_fields = [
+        key for key in ("phone", "district", "badgeNumber") if key in payload
+    ]
+    if changed_security_fields:
+        send_account_security_email(
+            user,
+            event_note=f"Profile fields updated: {', '.join(changed_security_fields)}.",
+            dedup_suffix=f"profile_{user.updated_at.isoformat() if user.updated_at else uuid.uuid4().hex[:8]}",
+        )
+
     return user.to_dict()
+
+
+def list_users_for_admin(role_filter: str | None = None) -> list[dict]:
+    query = User.query
+    if role_filter and role_filter.strip().lower() in ALLOWED_ROLES:
+        query = query.filter(User.role == role_filter.strip().lower())
+    rows = query.order_by(User.created_at.desc()).all()
+    return [row.to_dict() for row in rows]
+
+
+def admin_update_user(admin_user: User, target_user_id: str, payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise ApiError("Request body must be JSON.", 400, "invalid_payload")
+
+    target = db.session.get(User, target_user_id)
+    if not target:
+        raise ApiError("User account not found.", 404, "not_found")
+
+    changes: list[str] = []
+
+    if "isActive" in payload:
+        next_active = bool(payload["isActive"])
+        if target.id == admin_user.id and not next_active:
+            raise ApiError("You cannot deactivate your own admin account.", 400, "invalid_state")
+        if target.is_active != next_active:
+            target.is_active = next_active
+            changes.append("account activated" if next_active else "account deactivated")
+
+    if "role" in payload and payload["role"]:
+        next_role = str(payload["role"]).strip().lower()
+        if next_role not in ALLOWED_ROLES:
+            raise ApiError("Invalid role.", 400, "validation_error")
+        if target.id == admin_user.id and next_role != "admin":
+            raise ApiError("You cannot change your own admin role.", 400, "invalid_state")
+        if target.role != next_role:
+            target.role = next_role
+            changes.append(f"role changed to {next_role}")
+            if next_role == "volunteer" and not VolunteerProfile.query.filter_by(user_id=target.id).first():
+                call_sign = _generate_call_sign(target.district)
+                while VolunteerProfile.query.filter_by(call_sign=call_sign).first():
+                    call_sign = _generate_call_sign(target.district)
+                db.session.add(
+                    VolunteerProfile(
+                        user_id=target.id,
+                        full_name=target.full_name,
+                        call_sign=call_sign,
+                        district=target.district,
+                        phone=target.phone,
+                        skills=target.skills or ["Emergency Response"],
+                        languages=["en", "kn"]
+                        if target.preferred_language == "bilingual"
+                        else [target.preferred_language],
+                        availability=target.availability or "available",
+                    )
+                )
+
+    if "district" in payload and payload["district"]:
+        clean_dist = str(payload["district"]).strip()
+        if target.district != clean_dist:
+            target.district = clean_dist
+            changes.append(f"district updated to {clean_dist}")
+
+    db.session.commit()
+
+    if changes:
+        send_account_security_email(
+            target,
+            event_note=f"Administrator update by {admin_user.full_name}: {', '.join(changes)}.",
+            dedup_suffix=f"admin_{uuid.uuid4().hex[:10]}",
+        )
+
+    return target.to_dict()

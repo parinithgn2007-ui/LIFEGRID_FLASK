@@ -5,9 +5,12 @@ from app.services.resource_service import (
     allocate_supply,
     create_resource_request,
     create_supply_hub,
+    list_resource_allocations,
     list_resource_requests,
+    list_stock_transactions,
     list_supply_hubs,
     review_resource_request,
+    update_allocation_distribution,
     update_hub_inventory,
 )
 from app.utils.authz import get_current_user, require_roles
@@ -33,8 +36,9 @@ def add_hub():
 @resources_bp.patch("/hubs/<hub_id>/inventory")
 @require_roles("admin")
 def patch_hub_inventory(hub_id: str):
+    admin_user = get_current_user()
     payload = request.get_json(silent=True) or {}
-    updated = update_hub_inventory(hub_id, payload)
+    updated = update_hub_inventory(hub_id, payload, actor=admin_user)
     return jsonify(updated), 200
 
 
@@ -45,6 +49,29 @@ def allocate():
     payload = request.get_json(silent=True) or {}
     updated_hub = allocate_supply(admin_user, payload)
     return jsonify(updated_hub), 200
+
+
+@resources_bp.get("/allocations")
+@jwt_required()
+def get_allocations():
+    user = get_current_user()
+    return jsonify(list_resource_allocations(user)), 200
+
+
+@resources_bp.patch("/allocations/<allocation_id>")
+@require_roles("volunteer", "admin")
+def patch_allocation(allocation_id: str):
+    user = get_current_user()
+    payload = request.get_json(silent=True) or {}
+    updated = update_allocation_distribution(user, allocation_id, payload)
+    return jsonify(updated), 200
+
+
+@resources_bp.get("/transactions")
+@require_roles("admin")
+def get_stock_transactions():
+    get_current_user()
+    return jsonify(list_stock_transactions(hub_id=request.args.get("hubId"))), 200
 
 
 @resources_bp.get("/requests")

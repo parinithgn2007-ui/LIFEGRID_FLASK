@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { DISTRICT_COORDS } from '../data/districts';
 import {
   DEMO_INCIDENTS,
   DEMO_NOTIFICATIONS,
@@ -21,6 +22,7 @@ import {
   AppPage,
   DataMode,
   Incident,
+  IncidentFormDraft,
   IncidentSeverity,
   IncidentStatus,
   PlatformNotification,
@@ -32,6 +34,39 @@ import {
   ViewStateOverride,
   VolunteerUnit,
 } from '../types/lifegrid';
+
+const ACTIVE_PAGE_STORAGE_KEY = 'lifegrid_active_page';
+const VALID_PAGES: AppPage[] = [
+  'landing',
+  'auth',
+  'citizen',
+  'volunteer',
+  'admin',
+  'incidents',
+  'map',
+  'ai',
+  'radar',
+  'coordination',
+  'notifications',
+  'stories',
+  'recognition',
+  'profile',
+];
+
+function getInitialPage(): AppPage {
+  try {
+    const saved = sessionStorage.getItem(ACTIVE_PAGE_STORAGE_KEY) as AppPage | null;
+    if (saved && VALID_PAGES.includes(saved)) {
+      if (getStoredApiConfig().mode === 'live_flask' && !getStoredAuthToken() && saved !== 'auth') {
+        return 'landing';
+      }
+      return saved;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'landing';
+}
 
 interface AppContextValue {
   page: AppPage;
@@ -53,6 +88,8 @@ interface AppContextValue {
   resourceRequests: ResourceRequest[];
   selectedIncidentId: string | null;
   setSelectedIncidentId: (id: string | null) => void;
+  incidentDraft: IncidentFormDraft | null;
+  setIncidentDraft: (draft: IncidentFormDraft | null) => void;
 
   // Auth actions
   loginWithDemoRole: (role: UserRole, targetPage?: AppPage) => void;
@@ -64,6 +101,7 @@ interface AppContextValue {
     password: string;
     role: UserRole;
     district: string;
+    state?: string;
     preferredLanguage: 'en' | 'kn' | 'bilingual';
   }) => Promise<void>;
   logout: () => void;
@@ -80,8 +118,15 @@ interface AppContextValue {
   createIncident: (
     payload: Omit<
       Incident,
-      'id' | 'referenceCode' | 'reportedAt' | 'updatedAt' | 'timeline' | 'status'
-    >
+      | 'id'
+      | 'referenceCode'
+      | 'reportedAt'
+      | 'updatedAt'
+      | 'timeline'
+      | 'status'
+      | 'latitude'
+      | 'longitude'
+    > & { latitude?: number; longitude?: number }
   ) => Promise<Incident>;
   verifyIncident: (
     incidentId: string,
@@ -93,7 +138,8 @@ interface AppContextValue {
     incidentId: string,
     status: IncidentStatus,
     note: string,
-    assignedVolunteerId?: string
+    assignedVolunteerId?: string,
+    completionImageAssetId?: string
   ) => Promise<void>;
   assignVolunteerToIncident: (volunteerId: string, incidentId: string) => Promise<void>;
   setVolunteerAvailability: (
@@ -104,13 +150,16 @@ interface AppContextValue {
     hubId: string,
     sku: string,
     quantity: number,
-    targetDistrict: string
+    targetDistrict: string,
+    extra?: { deliveryLocation?: string; assignedVolunteerId?: string; notes?: string }
   ) => Promise<void>;
   createResourceRequest: (payload: {
     sku: string;
     itemName: string;
+    category?: string;
     quantityRequested: number;
     targetDistrict: string;
+    deliveryAddress?: string;
     urgency: IncidentSeverity;
     incidentId?: string;
     hubId?: string;
@@ -118,7 +167,12 @@ interface AppContextValue {
   }) => Promise<ResourceRequest>;
   reviewResourceRequest: (
     requestId: string,
-    payload: { status: 'approved' | 'fulfilled' | 'rejected'; hubId?: string; notes?: string }
+    payload: {
+      status: 'approved' | 'fulfilled' | 'rejected';
+      hubId?: string;
+      assignedVolunteerId?: string;
+      notes?: string;
+    }
   ) => Promise<ResourceRequest>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -127,7 +181,7 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [page, setPage] = useState<AppPage>('landing');
+  const [page, setPage] = useState<AppPage>(() => getInitialPage());
   const [user, setUser] = useState<UserProfile | null>(null);
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => getStoredApiConfig());
   const [isHydratingAuth, setIsHydratingAuth] = useState<boolean>(
@@ -157,9 +211,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(() =>
     getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS[0]?.id ?? null : null
   );
+  const [incidentDraft, setIncidentDraft] = useState<IncidentFormDraft | null>(null);
 
   const navigate = useCallback((nextPage: AppPage) => {
     setPage(nextPage);
+    try {
+      sessionStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, nextPage);
+    } catch {
+      // Ignore storage errors
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -371,6 +431,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       password: string;
       role: UserRole;
       district: string;
+      state?: string;
       preferredLanguage: 'en' | 'kn' | 'bilingual';
     }) => {
       if (apiConfig.mode === 'demo') {
@@ -381,7 +442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           phone: payload.phone,
           role: payload.role,
           district: payload.district,
-          state: 'Karnataka',
+          state: payload.state || 'Karnataka',
           preferredLanguage: payload.preferredLanguage,
           isDemoUser: true,
         });
@@ -411,6 +472,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStoredAuthToken(null);
     setUser(null);
     setDataError(null);
+    setIncidentDraft(null);
+    try {
+      sessionStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     if (apiConfig.mode === 'live_flask') {
       setIncidents([]);
       setVolunteers([]);
@@ -449,8 +516,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (
       payload: Omit<
         Incident,
-        'id' | 'referenceCode' | 'reportedAt' | 'updatedAt' | 'timeline' | 'status'
-      >
+        | 'id'
+        | 'referenceCode'
+        | 'reportedAt'
+        | 'updatedAt'
+        | 'timeline'
+        | 'status'
+        | 'latitude'
+        | 'longitude'
+      > & { latitude?: number; longitude?: number }
     ) => {
       if (apiConfig.mode === 'live_flask') {
         const created = await lifegridFlaskApi.incidents.create(apiConfig, payload);
@@ -459,9 +533,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return created;
       }
 
+      const centroid = DISTRICT_COORDS[payload.district] || { lat: 20.5937, lng: 78.9629 };
       const now = new Date().toISOString();
       const newIncident: Incident = {
         ...payload,
+        latitude: payload.latitude ?? centroid.lat,
+        longitude: payload.longitude ?? centroid.lng,
+        locationSource: payload.locationSource ?? (payload.latitude !== undefined ? 'manual' : 'district_centroid'),
         id: `inc-${Date.now()}`,
         referenceCode: `INC-2026-KA-${Math.floor(1000 + Math.random() * 8999)}`,
         status: 'reported',
@@ -548,13 +626,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       incidentId: string,
       status: IncidentStatus,
       note: string,
-      assignedVolunteerId?: string
+      assignedVolunteerId?: string,
+      completionImageAssetId?: string
     ) => {
       if (apiConfig.mode === 'live_flask') {
         const updated = await lifegridFlaskApi.incidents.updateStatus(
           apiConfig,
           incidentId,
-          { status, note, assignedVolunteerId }
+          { status, note, assignedVolunteerId, completionImageAssetId }
         );
         setIncidents((prev) =>
           prev.map((item) => (item.id === incidentId ? updated : item))
@@ -668,7 +747,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hubId: string,
       sku: string,
       quantity: number,
-      targetDistrict: string
+      targetDistrict: string,
+      extra?: { deliveryLocation?: string; assignedVolunteerId?: string; notes?: string }
     ) => {
       if (apiConfig.mode === 'live_flask') {
         const updatedHub = await lifegridFlaskApi.resources.allocate(apiConfig, {
@@ -676,6 +756,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           sku,
           quantity,
           targetDistrict,
+          deliveryLocation: extra?.deliveryLocation,
+          assignedVolunteerId: extra?.assignedVolunteerId,
+          notes: extra?.notes,
         });
         setSupplyHubs((prev) =>
           prev.map((h) => (h.id === hubId ? updatedHub : h))
@@ -735,15 +818,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (payload: {
       sku: string;
       itemName: string;
+      category?: string;
       quantityRequested: number;
       targetDistrict: string;
+      deliveryAddress?: string;
       urgency: IncidentSeverity;
       incidentId?: string;
       hubId?: string;
       notes?: string;
     }) => {
       if (apiConfig.mode === 'live_flask') {
-        const created = await lifegridFlaskApi.resources.createRequest(apiConfig, payload);
+        const created = await lifegridFlaskApi.resources.createRequest(apiConfig, {
+          ...payload,
+          category: payload.category as never,
+        });
         setResourceRequests((prev) => [created, ...prev]);
         return created;
       }
@@ -769,7 +857,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const reviewResourceRequest = useCallback(
     async (
       requestId: string,
-      payload: { status: 'approved' | 'fulfilled' | 'rejected'; hubId?: string; notes?: string }
+      payload: {
+        status: 'approved' | 'fulfilled' | 'rejected';
+        hubId?: string;
+        assignedVolunteerId?: string;
+        notes?: string;
+      }
     ) => {
       if (apiConfig.mode === 'live_flask') {
         const updated = await lifegridFlaskApi.resources.reviewRequest(
@@ -840,6 +933,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resourceRequests,
         selectedIncidentId,
         setSelectedIncidentId,
+        incidentDraft,
+        setIncidentDraft,
         loginWithDemoRole,
         loginViaFlask,
         registerViaFlask,

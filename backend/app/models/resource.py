@@ -72,17 +72,21 @@ class SupplyItem(db.Model):
     )
     sku = db.Column(db.String(64), nullable=False)
     name = db.Column(db.String(160), nullable=False)
+    category = db.Column(db.String(40), nullable=False, default="other")
     unit = db.Column(db.String(40), nullable=False)
     quantity_available = db.Column(db.Integer, nullable=False, default=0)
     minimum_threshold = db.Column(db.Integer, nullable=False, default=0)
+    expiry_date = db.Column(db.String(32), nullable=True)
 
     def to_dict(self) -> dict:
         return {
             "sku": self.sku,
             "name": self.name,
+            "category": self.category or "other",
             "unit": self.unit,
             "quantityAvailable": self.quantity_available,
             "minimumThreshold": self.minimum_threshold,
+            "expiryDate": self.expiry_date,
         }
 
 
@@ -95,8 +99,10 @@ class ResourceRequest(db.Model):
     hub_id = db.Column(db.String(64), db.ForeignKey("supply_hubs.id"), nullable=True)
     sku = db.Column(db.String(64), nullable=False)
     item_name = db.Column(db.String(160), nullable=False)
+    category = db.Column(db.String(40), nullable=False, default="other")
     quantity_requested = db.Column(db.Integer, nullable=False)
     target_district = db.Column(db.String(100), nullable=False, index=True)
+    delivery_address = db.Column(db.String(255), nullable=True)
     urgency = db.Column(db.String(20), nullable=False, default="high")
     status = db.Column(db.String(20), nullable=False, default="pending", index=True)
     notes = db.Column(db.Text, nullable=True)
@@ -114,8 +120,10 @@ class ResourceRequest(db.Model):
             "hubId": self.hub_id,
             "sku": self.sku,
             "itemName": self.item_name,
+            "category": self.category or "other",
             "quantityRequested": self.quantity_requested,
             "targetDistrict": self.target_district,
+            "deliveryAddress": self.delivery_address,
             "urgency": self.urgency,
             "status": self.status,
             "notes": self.notes,
@@ -133,9 +141,21 @@ class ResourceAllocation(db.Model):
     sku = db.Column(db.String(64), nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
     target_district = db.Column(db.String(100), nullable=False, index=True)
+    delivery_location = db.Column(db.String(255), nullable=True)
     incident_id = db.Column(db.String(64), db.ForeignKey("incidents.id"), nullable=True)
     allocated_by_id = db.Column(db.String(64), db.ForeignKey("users.id"), nullable=True)
+    assigned_volunteer_id = db.Column(
+        db.String(64), db.ForeignKey("volunteers.id"), nullable=True, index=True
+    )
+    status = db.Column(db.String(32), nullable=False, default="allocated", index=True)
+    distributed_quantity = db.Column(db.Integer, nullable=True)
+    completion_asset_id = db.Column(db.String(64), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = db.Column(
+        db.DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+    delivered_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
     def to_dict(self) -> dict:
         return {
@@ -144,7 +164,42 @@ class ResourceAllocation(db.Model):
             "sku": self.sku,
             "quantity": self.quantity,
             "targetDistrict": self.target_district,
+            "deliveryLocation": self.delivery_location,
             "incidentId": self.incident_id,
             "allocatedById": self.allocated_by_id,
+            "assignedVolunteerId": self.assigned_volunteer_id,
+            "status": self.status or "allocated",
+            "distributedQuantity": self.distributed_quantity,
+            "completionAssetId": self.completion_asset_id,
+            "notes": self.notes,
+            "createdAt": self.created_at.isoformat() if self.created_at else None,
+            "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
+            "deliveredAt": self.delivered_at.isoformat() if self.delivered_at else None,
+        }
+
+
+class SupplyStockTransaction(db.Model):
+    __tablename__ = "supply_stock_transactions"
+
+    id = db.Column(db.String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
+    hub_id = db.Column(db.String(64), db.ForeignKey("supply_hubs.id"), nullable=False, index=True)
+    sku = db.Column(db.String(64), nullable=False, index=True)
+    transaction_type = db.Column(db.String(32), nullable=False)
+    quantity_delta = db.Column(db.Integer, nullable=False)
+    balance_after = db.Column(db.Integer, nullable=False)
+    notes = db.Column(db.Text, nullable=True)
+    actor_id = db.Column(db.String(64), db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "hubId": self.hub_id,
+            "sku": self.sku,
+            "transactionType": self.transaction_type,
+            "quantityDelta": self.quantity_delta,
+            "balanceAfter": self.balance_after,
+            "notes": self.notes,
+            "actorId": self.actor_id,
             "createdAt": self.created_at.isoformat() if self.created_at else None,
         }
