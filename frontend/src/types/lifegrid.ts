@@ -12,6 +12,8 @@ export type AppPage =
   | 'radar'
   | 'coordination'
   | 'notifications'
+  | 'stories'
+  | 'recognition'
   | 'profile';
 
 export type DataMode = 'demo' | 'live_flask';
@@ -20,12 +22,23 @@ export type ViewStateOverride = 'populated' | 'loading' | 'empty' | 'error';
 
 export type IncidentSeverity = 'critical' | 'high' | 'moderate' | 'low';
 
+export type ResourceCategory =
+  | 'food'
+  | 'water'
+  | 'medicine'
+  | 'medical_aid'
+  | 'clothing_shelter'
+  | 'rescue_transport'
+  | 'other';
+
 export type IncidentStatus =
   | 'reported'
   | 'triaged'
   | 'dispatched'
   | 'in_progress'
   | 'resolved';
+
+export type LocationSource = 'gps' | 'map_pin' | 'manual' | 'district_centroid';
 
 export type IncidentCategory =
   | 'flood_waterlogging'
@@ -77,6 +90,7 @@ export interface UserProfile {
   availability?: 'available' | 'on_mission' | 'off_duty';
   avatarUrl?: string;
   avatarAssetId?: string;
+  isActive?: boolean;
   isDemoUser?: boolean;
 }
 
@@ -86,6 +100,22 @@ export interface IncidentTimelineEntry {
   status: IncidentStatus;
   actor: string;
   note: string;
+}
+
+export interface IncidentFormDraft {
+  title?: string;
+  description?: string;
+  category?: IncidentCategory;
+  severity?: IncidentSeverity;
+  district?: string;
+  state?: string;
+  cityOrTown?: string;
+  ward?: string;
+  address?: string;
+  affectedPeople?: number;
+  imageUrl?: string;
+  imageAssetId?: string;
+  isSensitiveMedia?: boolean;
 }
 
 export interface Incident {
@@ -101,11 +131,23 @@ export interface Incident {
   verifiedById?: string;
   verifiedAt?: string;
   verificationNote?: string;
+  country?: string;
+  state?: string;
   district: string;
+  cityOrTown?: string | null;
   ward: string;
   address: string;
+  postcode?: string | null;
+  detectedAddress?: string | null;
+  isApproximateLocation?: boolean;
   latitude: number;
   longitude: number;
+  gpsLatitude?: number | null;
+  gpsLongitude?: number | null;
+  locationAccuracyMeters?: number | null;
+  locationSource?: LocationSource | null;
+  locationCapturedAt?: string | null;
+  locationRestricted?: boolean;
   reportedBy: string;
   reporterPhone: string;
   reportedAt: string;
@@ -139,6 +181,12 @@ export interface VolunteerUnit {
   phone: string;
   completedMissions: number;
   verifiedCredential: string;
+  isSharingLocation?: boolean;
+  sharingIncidentId?: string | null;
+  liveLatitude?: number | null;
+  liveLongitude?: number | null;
+  liveAccuracyMeters?: number | null;
+  liveLocationUpdatedAt?: string | null;
   isDemoRecord?: boolean;
 }
 
@@ -149,8 +197,10 @@ export interface ResourceRequest {
   hubId?: string | null;
   sku: string;
   itemName: string;
+  category?: ResourceCategory;
   quantityRequested: number;
   targetDistrict: string;
+  deliveryAddress?: string | null;
   urgency: IncidentSeverity;
   status: 'pending' | 'approved' | 'fulfilled' | 'rejected';
   notes?: string | null;
@@ -162,9 +212,45 @@ export interface ResourceRequest {
 export interface SupplyItem {
   sku: string;
   name: string;
+  category?: ResourceCategory;
   unit: string;
   quantityAvailable: number;
   minimumThreshold: number;
+  expiryDate?: string | null;
+}
+
+export interface ResourceAllocationItem {
+  id: string;
+  hubId: string;
+  hubName?: string;
+  sku: string;
+  quantity: number;
+  targetDistrict: string;
+  deliveryLocation?: string | null;
+  incidentId?: string | null;
+  allocatedById?: string | null;
+  assignedVolunteerId?: string | null;
+  assignedVolunteerName?: string | null;
+  status: 'allocated' | 'in_transit' | 'delivered';
+  distributedQuantity?: number | null;
+  completionAssetId?: string | null;
+  notes?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  deliveredAt?: string | null;
+}
+
+export interface SupplyStockTransactionItem {
+  id: string;
+  hubId: string;
+  hubName?: string;
+  sku: string;
+  transactionType: string;
+  quantityDelta: number;
+  balanceAfter: number;
+  notes?: string | null;
+  actorId?: string | null;
+  createdAt?: string | null;
 }
 
 export interface SupplyHub {
@@ -234,6 +320,8 @@ export interface AiClassificationResult {
   recommendedAgency: string;
   extractedEntities: string[];
   suggestedTitle: string;
+  advisoryOnly?: boolean;
+  provider?: string;
   isDemoOutput?: boolean;
 }
 
@@ -311,4 +399,205 @@ export interface AiChatMessage {
   timestamp: string;
   referencedIncidentIds?: string[];
   isDemoOutput?: boolean;
+}
+
+export interface ReverseGeocodeResult {
+  latitude: number;
+  longitude: number;
+  country: string | null;
+  state: string | null;
+  district: string | null;
+  city: string | null;
+  town: string | null;
+  village: string | null;
+  cityOrTown: string | null;
+  ward: string | null;
+  locality: string | null;
+  street: string | null;
+  landmark: string | null;
+  postcode: string | null;
+  formattedAddress: string | null;
+  source: 'nominatim' | 'unavailable';
+  warning?: string;
+}
+
+export interface StoryComment {
+  id: string;
+  storyId: string;
+  userId: string;
+  parentCommentId?: string | null;
+  authorName: string;
+  authorRole: UserRole;
+  content: string;
+  isHidden?: boolean;
+  moderationReason?: string | null;
+  createdAt?: string | null;
+}
+
+export interface StoryReportItem {
+  id: string;
+  storyId: string;
+  reporterId: string;
+  reason: string;
+  status: 'open' | 'reviewed' | 'dismissed';
+  createdAt?: string | null;
+}
+
+export interface CommunityStory {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  incidentId?: string | null;
+  incidentReference?: string | null;
+  district: string;
+  caption: string;
+  description: string;
+  photoUrl: string;
+  photoAssetId?: string | null;
+  consentConfirmed: boolean;
+  moderationStatus: 'pending' | 'approved' | 'rejected';
+  moderationNote?: string | null;
+  moderatedAt?: string | null;
+  likesCount: number;
+  likedByMe: boolean;
+  commentsCount: number;
+  comments: StoryComment[];
+  reportedByMe: boolean;
+  openReportsCount?: number;
+  reports?: StoryReportItem[];
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface PaginatedStories {
+  items: CommunityStory[];
+  page: number;
+  perPage: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface EmailDeliveryLogItem {
+  id: string;
+  dedupKey: string;
+  eventType: string;
+  recipientEmail: string;
+  subject: string;
+  referenceCode?: string | null;
+  provider: string;
+  providerMessageId?: string | null;
+  status: 'pending' | 'accepted' | 'failed' | 'skipped';
+  attempts: number;
+  errorSummary?: string | null;
+  createdAt?: string | null;
+}
+
+export type AppreciationCategory =
+  | 'helpfulness'
+  | 'teamwork'
+  | 'dedication'
+  | 'calm_response';
+
+export interface BadgeCatalogItem {
+  code: string;
+  name: string;
+  description: string;
+}
+
+export interface UserBadgeItem {
+  id: string;
+  userId: string;
+  badgeCode: string;
+  badgeName: string;
+  description: string;
+  status: 'earned' | 'revoked';
+  awardedReason: string;
+  revocationReason?: string | null;
+  awardedAt?: string | null;
+}
+
+export interface PointTransactionItem {
+  id: string;
+  userId: string;
+  volunteerId?: string | null;
+  sourceType: string;
+  sourceId?: string | null;
+  pointsDelta: number;
+  reason: string;
+  status: 'active' | 'revoked';
+  revocationReason?: string | null;
+  createdAt?: string | null;
+  userName?: string;
+}
+
+export interface VolunteerAppreciationItem {
+  id: string;
+  volunteerId: string;
+  recipientUserId: string;
+  giverUserId: string;
+  giverName: string;
+  incidentId?: string | null;
+  storyId?: string | null;
+  contributionKey: string;
+  contributionLabel: string;
+  stars: number;
+  category: AppreciationCategory;
+  message: string;
+  moderationStatus: 'approved' | 'hidden';
+  moderationReason?: string | null;
+  createdAt?: string | null;
+  recipientName?: string;
+}
+
+export interface RecognitionSummary {
+  userId: string;
+  fullName: string;
+  role: UserRole;
+  totalPoints: number;
+  monthlyPoints: number;
+  completedMissions: number;
+  appreciationCount: number;
+  averageStars: number;
+  badges: UserBadgeItem[];
+  badgeCatalog: BadgeCatalogItem[];
+  ledger: PointTransactionItem[];
+  appreciationsReceived: VolunteerAppreciationItem[];
+}
+
+export interface LeaderboardEntry {
+  userId: string;
+  fullName: string;
+  role: UserRole;
+  district: string;
+  callSign?: string | null;
+  totalPoints: number;
+  monthlyPoints: number;
+  completedMissions: number;
+  appreciationCount: number;
+  averageStars: number;
+  badges: string[];
+}
+
+export interface RecognitionLeaderboardResponse {
+  overallBoard: LeaderboardEntry[];
+  monthlyBoard: LeaderboardEntry[];
+  advisoryNotice: string;
+}
+
+export interface EligibleAppreciationTarget {
+  contributionKey: string;
+  type: 'incident' | 'story';
+  incidentId?: string;
+  storyId?: string;
+  label: string;
+  volunteerName: string;
+  district: string;
+  alreadyAppreciated: boolean;
+}
+
+export interface AdminRecognitionAudit {
+  transactions: PointTransactionItem[];
+  appreciations: VolunteerAppreciationItem[];
+  badges: UserBadgeItem[];
 }

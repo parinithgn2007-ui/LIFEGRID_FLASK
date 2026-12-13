@@ -1,7 +1,7 @@
 import os
 from flask import Flask, jsonify
 
-from app.config import CONFIG_MAP
+from app.config import CONFIG_MAP, _build_mysql_uri_from_env, load_backend_dotenv
 from app.extensions import cors, db, jwt, migrate
 from app.utils.errors import register_error_handlers
 
@@ -14,7 +14,26 @@ def create_app(config_name: str | None = None) -> Flask:
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_object(config_cls)
 
+    if env_name != "testing":
+        if os.getenv("WERKZEUG_RUN_MAIN") == "true":
+            load_backend_dotenv(override=True)
+        app.config["CLOUDINARY_CLOUD_NAME"] = os.getenv("CLOUDINARY_CLOUD_NAME", "")
+        app.config["CLOUDINARY_API_KEY"] = os.getenv("CLOUDINARY_API_KEY", "")
+        app.config["CLOUDINARY_API_SECRET"] = os.getenv("CLOUDINARY_API_SECRET", "")
+        app.config["CLOUDINARY_ROOT_FOLDER"] = os.getenv(
+            "CLOUDINARY_ROOT_FOLDER", "lifegrid_flask"
+        )
+        app.config["EMAIL_PROVIDER"] = os.getenv("EMAIL_PROVIDER", "resend")
+        app.config["RESEND_API_KEY"] = os.getenv("RESEND_API_KEY", "")
+        app.config["EMAIL_FROM"] = os.getenv(
+            "EMAIL_FROM", "LIFEGRID Emergency Ops <notifications@lifegrid.local>"
+        )
+        app.config["EMAIL_REPLY_TO"] = os.getenv("EMAIL_REPLY_TO", "")
+
     if env_name == "production":
+        app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "")
+        app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "")
+        app.config["SQLALCHEMY_DATABASE_URI"] = _build_mysql_uri_from_env() or ""
         missing = [
             key
             for key in ("SECRET_KEY", "JWT_SECRET_KEY", "SQLALCHEMY_DATABASE_URI")

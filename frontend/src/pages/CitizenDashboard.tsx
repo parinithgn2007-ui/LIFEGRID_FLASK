@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
   Compass,
   Languages,
   MapPin,
+  Package,
   PhoneCall,
   Plus,
   ShieldAlert,
@@ -14,6 +16,7 @@ import { WorkspaceShell } from '../components/WorkspaceShell';
 import {
   SeverityText,
   StatusText,
+  VerificationBadge,
   formatCategoryLabel,
   formatTimeAgo,
 } from '../components/SharedUi';
@@ -51,12 +54,12 @@ export const CitizenDashboard: React.FC = () => {
     >
       <div className="space-y-6">
         {/* Top Citizen Orientation Banner */}
-        <section className="relative overflow-hidden bg-[radial-gradient(circle_at_90%_10%,rgba(45,212,191,0.2),transparent_32%),linear-gradient(120deg,#071629_0%,#102d4b_100%)] text-white rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-xl shadow-navy-950/10">
+        <section className="bg-navy-950 text-white rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 border border-navy-900">
           <div className="max-w-2xl">
             <p className="text-xs font-medium text-teal-300">
               Citizen Emergency Portal · {citizenDistrict}
             </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold mt-1.5">
+            <h1 className="font-display text-xl sm:text-2xl font-bold mt-1.5">
               Report hazards, track response teams, and locate verified relief camps.
             </h1>
             <p className="text-sm text-slate-300 mt-2 leading-relaxed">
@@ -64,28 +67,51 @@ export const CitizenDashboard: React.FC = () => {
               LIFEGRID AI to submit geotagged reports in English or Kannada.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => navigate('incidents')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold bg-teal-600 text-white rounded-lg hover:bg-teal-500 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-teal-600 text-white rounded-lg hover:bg-teal-500 transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               Submit Incident Report
             </button>
             <button
               type="button"
+              onClick={() => navigate('coordination')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-navy-800 text-white rounded-lg hover:bg-navy-700 transition-colors whitespace-nowrap"
+            >
+              <Package className="w-4 h-4" aria-hidden="true" />
+              Request Supplies
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('ai')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium bg-navy-800 text-white rounded-lg hover:bg-navy-700 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-navy-800 text-white rounded-lg hover:bg-navy-700 transition-colors whitespace-nowrap"
             >
               <Languages className="w-4 h-4" aria-hidden="true" />
               Kannada Assistant
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('stories')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-navy-800 text-white rounded-lg hover:bg-navy-700 transition-colors whitespace-nowrap"
+            >
+              Community Stories
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('recognition')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-navy-800 text-white rounded-lg hover:bg-navy-700 transition-colors whitespace-nowrap"
+            >
+              <Award className="w-4 h-4" aria-hidden="true" />
+              Appreciate Volunteers
             </button>
           </div>
         </section>
 
         {/* Quick Helpline & Regional Metrics Strip */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
           <div className="p-5">
             <p className="text-xs text-slate-500">National Emergency</p>
             <p className="font-display text-2xl font-bold text-navy-950 mt-1 tabular-nums flex items-center gap-2">
@@ -119,7 +145,7 @@ export const CitizenDashboard: React.FC = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Tracked Citizen Incidents */}
-          <section className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-base font-bold text-navy-950">
@@ -173,7 +199,8 @@ export const CitizenDashboard: React.FC = () => {
                   </div>
 
                   <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <VerificationBadge status={inc.verificationStatus} />
                       <SeverityText severity={inc.severity} />
                       <StatusText status={inc.status} />
                     </div>
@@ -197,7 +224,7 @@ export const CitizenDashboard: React.FC = () => {
 
           {/* Right: Bilingual Advisories + Nearby Supply Hubs */}
           <div className="lg:col-span-5 space-y-6">
-            <section className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
+            <section className="bg-white border border-slate-200 rounded-xl p-5">
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <h2 className="font-display text-base font-bold text-navy-950">
                   Public Safety Advisories
@@ -208,7 +235,7 @@ export const CitizenDashboard: React.FC = () => {
                       key={mode}
                       type="button"
                       onClick={() => setAdvisoryLang(mode)}
-                      className={`px-2 py-1 text-[11px] font-medium rounded transition-colors ${
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${
                         advisoryLang === mode
                           ? 'bg-white text-navy-950 shadow-sm'
                           : 'text-slate-600 hover:text-navy-900'

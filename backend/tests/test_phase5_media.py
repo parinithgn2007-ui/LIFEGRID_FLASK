@@ -1,4 +1,5 @@
 from io import BytesIO
+import cloudinary.exceptions
 import cloudinary.uploader
 from PIL import Image
 
@@ -330,3 +331,77 @@ def test_ownership_replacement_and_deletion(app, client, make_user, monkeypatch)
     assert rep_data["publicId"] in calls["destroys"]
     assert client.get(f"/api/v1/media/{uploaded['id']}", headers=owner["headers"]).status_code == 404
     assert "avatarUrl" not in client.get("/api/v1/auth/me", headers=owner["headers"]).get_json()
+
+
+def test_non_ascii_profile_filename_and_cloudinary_auth_error_handling(
+    app, client, make_user, monkeypatch
+):
+    _enable_mock_cloudinary(app, monkeypatch)
+    volunteer = make_user(full_name="Vol Profile", email="m_kn@example.in", role="volunteer")
+
+    # Non-ASCII filename (e.g. Kannada) must preserve extension and succeed
+    resp = client.post(
+        "/api/v1/media/upload",
+        headers=volunteer["headers"],
+        data={
+            "image": (_png_bytes(), "ಪ್ರೊಫೈಲ್.png", "image/png"),
+            "category": "volunteers",
+            "entityType": "profile",
+            "entityId": volunteer["user"]["id"],
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 201
+    data = resp.get_json()
+    assert data["originalFilename"] == "upload.png"
+    assert data["folder"] == "volunteers/"
+
+    me = client.get("/api/v1/auth/me", headers=volunteer["headers"]).get_json()
+    assert me["avatarUrl"] == data["secureUrl"]
+    assert me["avatarAssetId"] == data["id"]
+
+    # Cloudinary AuthorizationRequired must return helpful non-leaking 502 error
+    def fake_auth_fail(*args, **kwargs):
+        raise cloudinary.exceptions.AuthorizationRequired("Invalid signature")
+
+    monkeypatch.setattr(cloudinary.uploader, "upload", fake_auth_fail)
+    fail_resp = client.post(
+        "/api/v1/media/upload",
+        headers=volunteer["headers"],
+        data={"image": (_png_bytes(), "avatar.png", "image/png"), "category": "profiles"},
+        content_type="multipart/form-data",
+    )
+    assert fail_resp.status_code == 502
+    body = fail_resp.get_json()
+    assert body["error"] == "storage_auth_failed"
+    assert "test-api-secret-never-leak" not in str(body)
+
+
+def test_reloader_dotenv_override_and_runtime_cloudinary_config_refresh(tmp_path, monkeypatch):
+    import app as app_pkg
+    import app.config as config_mod
+
+    fake_env = tmp_path / ".env"
+    fake_env.write_text(
+        "CLOUDINARY_CLOUD_NAME=reloaded-cloud\n"
+        "CLOUDINARY_API_KEY=reloaded-key\n"
+        "CLOUDINARY_API_SECRET=reloaded-secret\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(config_mod, "ENV_FILE_PATH", str(fake_env))
+    monkeypatch.setenv("CLOUDINARY_CLOUD_NAME", "your-cloud-name")
+    monkeypatch.setenv("CLOUDINARY_API_KEY", "your-cloudinary-api-key")
+    monkeypatch.setenv("CLOUDINARY_API_SECRET", "your-cloudinary-api-secret")
+    monkeypatch.setenv("WERKZEUG_RUN_MAIN", "true")
+
+    dev_app = app_pkg.create_app("development")
+    assert dev_app.config["CLOUDINARY_CLOUD_NAME"] == "reloaded-cloud"
+    assert dev_app.config["CLOUDINARY_API_KEY"] == "reloaded-key"
+    assert dev_app.config["CLOUDINARY_API_SECRET"] == "reloaded-secret"
+
+    # TestingConfig must remain isolated with blank Cloudinary defaults
+    test_app = app_pkg.create_app("testing")
+    assert test_app.config["CLOUDINARY_CLOUD_NAME"] == ""
+    assert test_app.config["CLOUDINARY_API_KEY"] == ""
+    assert test_app.config["CLOUDINARY_API_SECRET"] == ""

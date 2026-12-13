@@ -1,18 +1,28 @@
+import math
+
 from app.extensions import db
 from app.models import Incident, IncidentTimelineEntry, Notification, User, VolunteerProfile
 from app.models.user import utcnow
 from app.services.auth_service import ALLOWED_AVAILABILITY, _generate_call_sign
+from app.services.email_service import (
+    send_incident_status_update_email,
+    send_volunteer_assignment_email,
+)
 from app.utils.errors import ApiError
 
 
-def list_volunteers(district: str | None = None, availability: str | None = None) -> list[dict]:
+def list_volunteers(
+    district: str | None = None,
+    availability: str | None = None,
+    viewer: User | None = None,
+) -> list[dict]:
     query = VolunteerProfile.query
     if district:
         query = query.filter(VolunteerProfile.district == district.strip())
     if availability:
         query = query.filter(VolunteerProfile.availability == availability.strip().lower())
     rows = query.order_by(VolunteerProfile.full_name.asc()).all()
-    return [row.to_dict() for row in rows]
+    return [row.to_dict(viewer=viewer) for row in rows]
 
 
 def get_volunteer_by_user(user: User) -> VolunteerProfile:
@@ -95,7 +105,7 @@ def upsert_my_volunteer_profile(user: User, payload: dict) -> dict:
         profile.longitude = lng
 
     db.session.commit()
-    return profile.to_dict()
+    return profile.to_dict(viewer=user)
 
 
 def assign_volunteer_to_incident(admin_user: User, volunteer_id: str, incident_id: str) -> dict:
@@ -116,6 +126,22 @@ def assign_volunteer_to_incident(admin_user: User, volunteer_id: str, incident_i
     if incident.verification_status == "rejected":
         raise ApiError("Cannot assign a volunteer to a rejected incident.", 400, "invalid_state")
 
+    if incident.assigned_volunteer_id and incident.assigned_volunteer_id != volunteer.id:
+        raise ApiError(
+            "This incident is already assigned to another volunteer unit.",
+            409,
+            "conflict",
+        )
+
+    if volunteer.active_incident_id and volunteer.active_incident_id != incident.id:
+        active_inc = db.session.get(Incident, volunteer.active_incident_id)
+        if active_inc and active_inc.status != "resolved":
+            raise ApiError(
+                f"Volunteer {volunteer.full_name} is already assigned to active incident {active_inc.reference_code}.",
+                409,
+                "conflict",
+            )
+
     volunteer.availability = "on_mission"
     volunteer.active_incident_id = incident.id
     if volunteer.user_id:
@@ -133,14 +159,13 @@ def assign_volunteer_to_incident(admin_user: User, volunteer_id: str, incident_i
         incident.verified_at = utcnow()
         incident.verification_note = "Verified upon coordinator dispatch."
 
-    db.session.add(
-        IncidentTimelineEntry(
-            incident_id=incident.id,
-            status="dispatched",
-            actor=admin_user.full_name,
-            note=f"Assigned responder {volunteer.full_name} ({volunteer.call_sign}).",
-        )
+    timeline_entry = IncidentTimelineEntry(
+        incident_id=incident.id,
+        status="dispatched",
+        actor=admin_user.full_name,
+        note=f"Assigned responder {volunteer.full_name} ({volunteer.call_sign}).",
     )
+    db.session.add(timeline_entry)
 
     db.session.add(
         Notification(
@@ -155,7 +180,19 @@ def assign_volunteer_to_incident(admin_user: User, volunteer_id: str, incident_i
     )
 
     db.session.commit()
-    return {"volunteer": volunteer.to_dict(), "incident": incident.to_dict()}
+
+    vol_user = db.session.get(User, volunteer.user_id) if volunteer.user_id else None
+    send_volunteer_assignment_email(incident, volunteer, vol_user)
+    if incident.reporter_id and incident.reporter_id != admin_user.id:
+        reporter = db.session.get(User, incident.reporter_id)
+        send_incident_status_update_email(
+            incident,
+            reporter,
+            note=f"Responder {volunteer.full_name} ({volunteer.call_sign}) dispatched.",
+            timeline_entry_id=timeline_entry.id,
+        )
+
+    return {"volunteer": volunteer.to_dict(viewer=admin_user), "incident": incident.to_dict(viewer=admin_user)}
 
 
 def update_volunteer_availability(user: User, volunteer_id: str, availability: str) -> dict:
@@ -181,6 +218,7 @@ def update_volunteer_availability(user: User, volunteer_id: str, availability: s
     volunteer.availability = clean_avail
     if clean_avail != "on_mission":
         volunteer.active_incident_id = None
+        volunteer.stop_live_sharing()
 
     if volunteer.user_id:
         vol_user = db.session.get(User, volunteer.user_id)
@@ -188,4 +226,103 @@ def update_volunteer_availability(user: User, volunteer_id: str, availability: s
             vol_user.availability = clean_avail
 
     db.session.commit()
-    return volunteer.to_dict()
+    return volunteer.to_dict(viewer=user)
+
+
+def _validate_live_coords(payload: dict) -> tuple[float, float, float | None]:
+    if not isinstance(payload, dict):
+        raise ApiError("Request body must be JSON.", 400, "invalid_payload")
+    try:
+        lat = float(payload["latitude"])
+        lng = float(payload["longitude"])
+    except (KeyError, TypeError, ValueError):
+        raise ApiError("Valid numeric latitude and longitude are required.", 400, "validation_error")
+
+    if not (math.isfinite(lat) and math.isfinite(lng)) or not (-90.0 <= lat <= 90.0) or not (-180.0 <= lng <= 180.0):
+        raise ApiError("Coordinates out of valid geographic bounds.", 400, "validation_error")
+
+    raw_acc = payload.get("accuracyMeters")
+    acc: float | None = None
+    if raw_acc is not None and str(raw_acc).strip() != "":
+        try:
+            acc = float(raw_acc)
+        except (TypeError, ValueError):
+            raise ApiError("accuracyMeters must be numeric.", 400, "validation_error")
+        if not math.isfinite(acc) or acc < 0 or acc > 100000:
+            raise ApiError("accuracyMeters must be between 0 and 100000.", 400, "validation_error")
+    return lat, lng, acc
+
+
+def start_live_location_sharing(user: User, payload: dict) -> dict:
+    volunteer = get_volunteer_by_user(user)
+    if volunteer.availability != "on_mission" or not volunteer.active_incident_id:
+        raise ApiError(
+            "Live location sharing is only permitted during an active mission assignment.",
+            400,
+            "invalid_state",
+        )
+    active_inc = db.session.get(Incident, volunteer.active_incident_id)
+    if not active_inc or active_inc.status == "resolved":
+        volunteer.stop_live_sharing()
+        db.session.commit()
+        raise ApiError(
+            "Cannot start live sharing after incident resolution.",
+            400,
+            "invalid_state",
+        )
+
+    lat, lng, acc = _validate_live_coords(payload)
+    volunteer.is_sharing_location = True
+    volunteer.sharing_incident_id = active_inc.id
+    volunteer.live_latitude = lat
+    volunteer.live_longitude = lng
+    volunteer.live_accuracy_meters = acc
+    volunteer.live_location_updated_at = utcnow()
+    volunteer.latitude = lat
+    volunteer.longitude = lng
+    db.session.commit()
+    return volunteer.to_dict(viewer=user)
+
+
+def update_live_location(user: User, payload: dict) -> dict:
+    volunteer = get_volunteer_by_user(user)
+    if not volunteer.is_sharing_location:
+        raise ApiError(
+            "Live location sharing is not active. Explicitly start sharing first.",
+            400,
+            "invalid_state",
+        )
+    if volunteer.availability != "on_mission" or not volunteer.active_incident_id:
+        volunteer.stop_live_sharing()
+        db.session.commit()
+        raise ApiError(
+            "Assignment ended; live location sharing was automatically stopped.",
+            400,
+            "invalid_state",
+        )
+    active_inc = db.session.get(Incident, volunteer.active_incident_id)
+    if not active_inc or active_inc.status == "resolved":
+        volunteer.stop_live_sharing()
+        db.session.commit()
+        raise ApiError(
+            "Incident is resolved; live location sharing automatically stopped.",
+            400,
+            "invalid_state",
+        )
+
+    lat, lng, acc = _validate_live_coords(payload)
+    volunteer.live_latitude = lat
+    volunteer.live_longitude = lng
+    volunteer.live_accuracy_meters = acc
+    volunteer.live_location_updated_at = utcnow()
+    volunteer.latitude = lat
+    volunteer.longitude = lng
+    db.session.commit()
+    return volunteer.to_dict(viewer=user)
+
+
+def stop_live_location_sharing(user: User) -> dict:
+    volunteer = get_volunteer_by_user(user)
+    volunteer.stop_live_sharing()
+    db.session.commit()
+    return volunteer.to_dict(viewer=user)
