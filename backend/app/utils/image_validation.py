@@ -1,4 +1,5 @@
 from io import BytesIO
+import os
 from PIL import Image, UnidentifiedImageError
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
@@ -12,21 +13,26 @@ MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 
 def validate_uploaded_image(file_obj: FileStorage) -> tuple[bytes, str, str, tuple[int, int]]:
     """Validate uploaded image extension, MIME type, size limit, and Pillow integrity."""
-    safe_name = secure_filename(file_obj.filename or "")
-    if not safe_name or "." not in safe_name:
+    raw_basename = os.path.basename((file_obj.filename or "").strip())
+    if not raw_basename or "." not in raw_basename:
         raise ApiError(
             "Uploaded image must have a valid filename and extension.",
             400,
             "validation_error",
         )
 
-    ext = safe_name.rsplit(".", 1)[-1].lower()
+    ext = raw_basename.rsplit(".", 1)[-1].lower()
     if ext not in ALLOWED_IMAGE_EXTENSIONS:
         raise ApiError(
             f"Unsupported image file type '.{ext}'. Allowed: png, jpg, jpeg, webp.",
             400,
             "invalid_file_type",
         )
+
+    # Preserve valid extension even when non-ASCII stems (e.g. Kannada) are stripped by secure_filename
+    safe_name = secure_filename(raw_basename)
+    if not safe_name or "." not in safe_name:
+        safe_name = f"upload.{ext}"
 
     if file_obj.mimetype and file_obj.mimetype.lower() not in ALLOWED_IMAGE_MIME_TYPES:
         raise ApiError("Unsupported image MIME type.", 400, "invalid_file_type")

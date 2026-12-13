@@ -48,6 +48,7 @@ class User(db.Model):
             "district": self.district,
             "state": self.state,
             "preferredLanguage": self.preferred_language,
+            "isActive": self.is_active,
         }
         if self.badge_number:
             data["badgeNumber"] = self.badge_number

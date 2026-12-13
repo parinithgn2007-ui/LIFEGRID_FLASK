@@ -15,10 +15,32 @@ import { AiIntelligencePage } from './pages/AiIntelligencePage';
 import { ReliefGapRadarPage } from './pages/ReliefGapRadarPage';
 import { CoordinationPage } from './pages/CoordinationPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { CommunityStoriesPage } from './pages/CommunityStoriesPage';
+import { RecognitionPage } from './pages/RecognitionPage';
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
 
 const PageRouter: React.FC = () => {
-  const { page } = useApp();
+  const { page, user, apiConfig, isHydratingAuth } = useApp();
+
+  const renderRoleFallback = () => {
+    if (user?.role === 'admin') return <AdminCommandCentre />;
+    if (user?.role === 'volunteer') return <VolunteerDashboard />;
+    return <CitizenDashboard />;
+  };
+
+  if (apiConfig.mode === 'live_flask' && isHydratingAuth && page !== 'landing') {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-xl px-6 py-5 text-sm text-slate-600">
+          Restoring your LIFEGRID session...
+        </div>
+      </div>
+    );
+  }
+
+  if (apiConfig.mode === 'live_flask' && !user && page !== 'landing' && page !== 'auth') {
+    return <AuthPage />;
+  }
 
   switch (page) {
     case 'landing':
@@ -28,8 +50,10 @@ const PageRouter: React.FC = () => {
     case 'citizen':
       return <CitizenDashboard />;
     case 'volunteer':
+      if (user && user.role === 'citizen') return renderRoleFallback();
       return <VolunteerDashboard />;
     case 'admin':
+      if (user && user.role !== 'admin') return renderRoleFallback();
       return <AdminCommandCentre />;
     case 'incidents':
       return <IncidentsPage />;
@@ -38,11 +62,16 @@ const PageRouter: React.FC = () => {
     case 'ai':
       return <AiIntelligencePage />;
     case 'radar':
+      if (user && user.role !== 'admin') return renderRoleFallback();
       return <ReliefGapRadarPage />;
     case 'coordination':
       return <CoordinationPage />;
     case 'notifications':
       return <NotificationsPage />;
+    case 'stories':
+      return <CommunityStoriesPage />;
+    case 'recognition':
+      return <RecognitionPage />;
     case 'profile':
       return <ProfileSettingsPage />;
     default:

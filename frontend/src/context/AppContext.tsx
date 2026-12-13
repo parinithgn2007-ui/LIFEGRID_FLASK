@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { DISTRICT_COORDS } from '../data/districts';
 import {
   DEMO_INCIDENTS,
   DEMO_NOTIFICATIONS,
@@ -21,6 +22,7 @@ import {
   AppPage,
   DataMode,
   Incident,
+  IncidentFormDraft,
   IncidentSeverity,
   IncidentStatus,
   PlatformNotification,
@@ -32,6 +34,81 @@ import {
   ViewStateOverride,
   VolunteerUnit,
 } from '../types/lifegrid';
+
+const ACTIVE_PAGE_STORAGE_KEY = 'lifegrid_active_page';
+const VALID_PAGES: AppPage[] = [
+  'landing',
+  'auth',
+  'citizen',
+  'volunteer',
+  'admin',
+  'incidents',
+  'map',
+  'ai',
+  'radar',
+  'coordination',
+  'notifications',
+  'stories',
+  'recognition',
+  'profile',
+];
+
+function getInitialPage(): AppPage {
+  try {
+    const saved = sessionStorage.getItem(ACTIVE_PAGE_STORAGE_KEY) as AppPage | null;
+    if (saved && VALID_PAGES.includes(saved)) {
+      if (getStoredApiConfig().mode === 'live_flask' && !getStoredAuthToken() && saved !== 'auth') {
+        return 'landing';
+      }
+      return saved;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'landing';
+}
+
+const DEMO_WORKSPACE_STORAGE_KEY = 'lifegrid_demo_workspace_v1';
+
+interface StoredDemoWorkspace {
+  incidents: Incident[];
+  volunteers: VolunteerUnit[];
+  supplyHubs: SupplyHub[];
+  reliefGaps: ReliefGapZone[];
+  notifications: PlatformNotification[];
+  resourceRequests: ResourceRequest[];
+  selectedIncidentId: string | null;
+}
+
+function readDemoWorkspace(): Partial<StoredDemoWorkspace> {
+  try {
+    const raw = localStorage.getItem(DEMO_WORKSPACE_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<StoredDemoWorkspace>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function getDemoWorkspaceDefaults(): StoredDemoWorkspace {
+  const stored = readDemoWorkspace();
+  return {
+    incidents: stored.incidents ?? DEMO_INCIDENTS,
+    volunteers: stored.volunteers ?? DEMO_VOLUNTEERS,
+    supplyHubs: stored.supplyHubs ?? DEMO_SUPPLY_HUBS,
+    reliefGaps: stored.reliefGaps ?? DEMO_RELIEF_GAPS,
+    notifications: stored.notifications ?? DEMO_NOTIFICATIONS,
+    resourceRequests: stored.resourceRequests ?? [],
+    selectedIncidentId: stored.selectedIncidentId ?? DEMO_INCIDENTS[0]?.id ?? null,
+  };
+}
+
+function persistDemoWorkspace(workspace: StoredDemoWorkspace): void {
+  try {
+    localStorage.setItem(DEMO_WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+  } catch {
+    // Keep demo mode usable if browser storage is unavailable or full.
+  }
+}
 
 interface AppContextValue {
   page: AppPage;
@@ -53,6 +130,8 @@ interface AppContextValue {
   resourceRequests: ResourceRequest[];
   selectedIncidentId: string | null;
   setSelectedIncidentId: (id: string | null) => void;
+  incidentDraft: IncidentFormDraft | null;
+  setIncidentDraft: (draft: IncidentFormDraft | null) => void;
 
   // Auth actions
   loginWithDemoRole: (role: UserRole, targetPage?: AppPage) => void;
@@ -64,6 +143,7 @@ interface AppContextValue {
     password: string;
     role: UserRole;
     district: string;
+    state?: string;
     preferredLanguage: 'en' | 'kn' | 'bilingual';
   }) => Promise<void>;
   logout: () => void;
@@ -80,8 +160,15 @@ interface AppContextValue {
   createIncident: (
     payload: Omit<
       Incident,
-      'id' | 'referenceCode' | 'reportedAt' | 'updatedAt' | 'timeline' | 'status'
-    >
+      | 'id'
+      | 'referenceCode'
+      | 'reportedAt'
+      | 'updatedAt'
+      | 'timeline'
+      | 'status'
+      | 'latitude'
+      | 'longitude'
+    > & { latitude?: number; longitude?: number }
   ) => Promise<Incident>;
   verifyIncident: (
     incidentId: string,
@@ -93,7 +180,8 @@ interface AppContextValue {
     incidentId: string,
     status: IncidentStatus,
     note: string,
-    assignedVolunteerId?: string
+    assignedVolunteerId?: string,
+    completionImageAssetId?: string
   ) => Promise<void>;
   assignVolunteerToIncident: (volunteerId: string, incidentId: string) => Promise<void>;
   setVolunteerAvailability: (
@@ -104,13 +192,16 @@ interface AppContextValue {
     hubId: string,
     sku: string,
     quantity: number,
-    targetDistrict: string
+    targetDistrict: string,
+    extra?: { deliveryLocation?: string; assignedVolunteerId?: string; notes?: string }
   ) => Promise<void>;
   createResourceRequest: (payload: {
     sku: string;
     itemName: string;
+    category?: string;
     quantityRequested: number;
     targetDistrict: string;
+    deliveryAddress?: string;
     urgency: IncidentSeverity;
     incidentId?: string;
     hubId?: string;
@@ -118,7 +209,12 @@ interface AppContextValue {
   }) => Promise<ResourceRequest>;
   reviewResourceRequest: (
     requestId: string,
-    payload: { status: 'approved' | 'fulfilled' | 'rejected'; hubId?: string; notes?: string }
+    payload: {
+      status: 'approved' | 'fulfilled' | 'rejected';
+      hubId?: string;
+      assignedVolunteerId?: string;
+      notes?: string;
+    }
   ) => Promise<ResourceRequest>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -127,7 +223,7 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [page, setPage] = useState<AppPage>('landing');
+  const [page, setPage] = useState<AppPage>(() => getInitialPage());
   const [user, setUser] = useState<UserProfile | null>(null);
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => getStoredApiConfig());
   const [isHydratingAuth, setIsHydratingAuth] = useState<boolean>(
@@ -139,27 +235,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dataError, setDataError] = useState<string | null>(null);
 
   const [incidents, setIncidents] = useState<Incident[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().incidents : []
   );
   const [volunteers, setVolunteers] = useState<VolunteerUnit[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_VOLUNTEERS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().volunteers : []
   );
   const [supplyHubs, setSupplyHubs] = useState<SupplyHub[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_SUPPLY_HUBS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().supplyHubs : []
   );
   const [reliefGaps, setReliefGaps] = useState<ReliefGapZone[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_RELIEF_GAPS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().reliefGaps : []
   );
   const [notifications, setNotifications] = useState<PlatformNotification[]>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_NOTIFICATIONS : []
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().notifications : []
   );
-  const [resourceRequests, setResourceRequests] = useState<ResourceRequest[]>([]);
+  const [resourceRequests, setResourceRequests] = useState<ResourceRequest[]>(() =>
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().resourceRequests : []
+  );
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(() =>
-    getStoredApiConfig().mode === 'demo' ? DEMO_INCIDENTS[0]?.id ?? null : null
+    getStoredApiConfig().mode === 'demo' ? getDemoWorkspaceDefaults().selectedIncidentId : null
   );
+  const [incidentDraft, setIncidentDraft] = useState<IncidentFormDraft | null>(null);
+
+  // Persist demo workflows in this browser. Live Flask data stays server-backed.
+  useEffect(() => {
+    if (apiConfig.mode !== 'demo') return;
+    persistDemoWorkspace({
+      incidents,
+      volunteers,
+      supplyHubs,
+      reliefGaps,
+      notifications,
+      resourceRequests,
+      selectedIncidentId,
+    });
+  }, [
+    apiConfig.mode,
+    incidents,
+    volunteers,
+    supplyHubs,
+    reliefGaps,
+    notifications,
+    resourceRequests,
+    selectedIncidentId,
+  ]);
 
   const navigate = useCallback((nextPage: AppPage) => {
     setPage(nextPage);
+    try {
+      sessionStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, nextPage);
+    } catch {
+      // Ignore storage errors
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -274,13 +401,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDataError(null);
 
       if (mode === 'demo') {
-        setIncidents(DEMO_INCIDENTS);
-        setVolunteers(DEMO_VOLUNTEERS);
-        setSupplyHubs(DEMO_SUPPLY_HUBS);
-        setReliefGaps(DEMO_RELIEF_GAPS);
-        setNotifications(DEMO_NOTIFICATIONS);
-        setResourceRequests([]);
-        setSelectedIncidentId(DEMO_INCIDENTS[0]?.id ?? null);
+        const demo = getDemoWorkspaceDefaults();
+        setIncidents(demo.incidents);
+        setVolunteers(demo.volunteers);
+        setSupplyHubs(demo.supplyHubs);
+        setReliefGaps(demo.reliefGaps);
+        setNotifications(demo.notifications);
+        setResourceRequests(demo.resourceRequests);
+        setSelectedIncidentId(demo.selectedIncidentId);
       } else {
         setIncidents([]);
         setVolunteers([]);
@@ -319,13 +447,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const next: ApiConfig = { ...apiConfig, mode: 'demo' };
         saveApiConfig(next);
         setApiConfig(next);
-        setIncidents(DEMO_INCIDENTS);
-        setVolunteers(DEMO_VOLUNTEERS);
-        setSupplyHubs(DEMO_SUPPLY_HUBS);
-        setReliefGaps(DEMO_RELIEF_GAPS);
-        setNotifications(DEMO_NOTIFICATIONS);
-        setResourceRequests([]);
-        setSelectedIncidentId(DEMO_INCIDENTS[0]?.id ?? null);
+        const demo = getDemoWorkspaceDefaults();
+        setIncidents(demo.incidents);
+        setVolunteers(demo.volunteers);
+        setSupplyHubs(demo.supplyHubs);
+        setReliefGaps(demo.reliefGaps);
+        setNotifications(demo.notifications);
+        setResourceRequests(demo.resourceRequests);
+        setSelectedIncidentId(demo.selectedIncidentId);
         setDataError(null);
       }
       const defaultPage: Record<UserRole, AppPage> = {
@@ -371,6 +500,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       password: string;
       role: UserRole;
       district: string;
+      state?: string;
       preferredLanguage: 'en' | 'kn' | 'bilingual';
     }) => {
       if (apiConfig.mode === 'demo') {
@@ -381,7 +511,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           phone: payload.phone,
           role: payload.role,
           district: payload.district,
-          state: 'Karnataka',
+          state: payload.state || 'Karnataka',
           preferredLanguage: payload.preferredLanguage,
           isDemoUser: true,
         });
@@ -411,6 +541,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStoredAuthToken(null);
     setUser(null);
     setDataError(null);
+    setIncidentDraft(null);
+    try {
+      sessionStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     if (apiConfig.mode === 'live_flask') {
       setIncidents([]);
       setVolunteers([]);
@@ -449,8 +585,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (
       payload: Omit<
         Incident,
-        'id' | 'referenceCode' | 'reportedAt' | 'updatedAt' | 'timeline' | 'status'
-      >
+        | 'id'
+        | 'referenceCode'
+        | 'reportedAt'
+        | 'updatedAt'
+        | 'timeline'
+        | 'status'
+        | 'latitude'
+        | 'longitude'
+      > & { latitude?: number; longitude?: number }
     ) => {
       if (apiConfig.mode === 'live_flask') {
         const created = await lifegridFlaskApi.incidents.create(apiConfig, payload);
@@ -459,9 +602,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return created;
       }
 
+      const centroid = DISTRICT_COORDS[payload.district] || { lat: 20.5937, lng: 78.9629 };
       const now = new Date().toISOString();
       const newIncident: Incident = {
         ...payload,
+        latitude: payload.latitude ?? centroid.lat,
+        longitude: payload.longitude ?? centroid.lng,
+        locationSource: payload.locationSource ?? (payload.latitude !== undefined ? 'manual' : 'district_centroid'),
         id: `inc-${Date.now()}`,
         referenceCode: `INC-2026-KA-${Math.floor(1000 + Math.random() * 8999)}`,
         status: 'reported',
@@ -548,13 +695,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       incidentId: string,
       status: IncidentStatus,
       note: string,
-      assignedVolunteerId?: string
+      assignedVolunteerId?: string,
+      completionImageAssetId?: string
     ) => {
       if (apiConfig.mode === 'live_flask') {
         const updated = await lifegridFlaskApi.incidents.updateStatus(
           apiConfig,
           incidentId,
-          { status, note, assignedVolunteerId }
+          { status, note, assignedVolunteerId, completionImageAssetId }
         );
         setIncidents((prev) =>
           prev.map((item) => (item.id === incidentId ? updated : item))
@@ -668,7 +816,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hubId: string,
       sku: string,
       quantity: number,
-      targetDistrict: string
+      targetDistrict: string,
+      extra?: { deliveryLocation?: string; assignedVolunteerId?: string; notes?: string }
     ) => {
       if (apiConfig.mode === 'live_flask') {
         const updatedHub = await lifegridFlaskApi.resources.allocate(apiConfig, {
@@ -676,6 +825,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           sku,
           quantity,
           targetDistrict,
+          deliveryLocation: extra?.deliveryLocation,
+          assignedVolunteerId: extra?.assignedVolunteerId,
+          notes: extra?.notes,
         });
         setSupplyHubs((prev) =>
           prev.map((h) => (h.id === hubId ? updatedHub : h))
@@ -735,15 +887,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (payload: {
       sku: string;
       itemName: string;
+      category?: string;
       quantityRequested: number;
       targetDistrict: string;
+      deliveryAddress?: string;
       urgency: IncidentSeverity;
       incidentId?: string;
       hubId?: string;
       notes?: string;
     }) => {
       if (apiConfig.mode === 'live_flask') {
-        const created = await lifegridFlaskApi.resources.createRequest(apiConfig, payload);
+        const created = await lifegridFlaskApi.resources.createRequest(apiConfig, {
+          ...payload,
+          category: payload.category as never,
+        });
         setResourceRequests((prev) => [created, ...prev]);
         return created;
       }
@@ -769,7 +926,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const reviewResourceRequest = useCallback(
     async (
       requestId: string,
-      payload: { status: 'approved' | 'fulfilled' | 'rejected'; hubId?: string; notes?: string }
+      payload: {
+        status: 'approved' | 'fulfilled' | 'rejected';
+        hubId?: string;
+        assignedVolunteerId?: string;
+        notes?: string;
+      }
     ) => {
       if (apiConfig.mode === 'live_flask') {
         const updated = await lifegridFlaskApi.resources.reviewRequest(
@@ -787,17 +949,98 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return updated;
       }
 
-      let updatedLocal: ResourceRequest | undefined;
-      setResourceRequests((prev) =>
-        prev.map((r) => {
-          if (r.id !== requestId) return r;
-          updatedLocal = { ...r, status: payload.status, notes: payload.notes ?? r.notes };
-          return updatedLocal;
-        })
+      const existingRequest = resourceRequests.find((request) => request.id === requestId);
+      if (!existingRequest) {
+        throw new Error('Resource request could not be found in the demo workspace.');
+      }
+      if (existingRequest.status === 'fulfilled') {
+        throw new Error('This resource request has already been fulfilled.');
+      }
+
+      let updatedLocal: ResourceRequest = {
+        ...existingRequest,
+        status: payload.status,
+        notes: payload.notes ?? existingRequest.notes,
+      };
+
+      if (payload.status === 'fulfilled') {
+        if (existingRequest.status !== 'approved') {
+          throw new Error('Approve the resource request before fulfilling it.');
+        }
+
+        const sourceHubId = payload.hubId || existingRequest.hubId || '';
+        const sourceHub = supplyHubs.find((hub) => hub.id === sourceHubId);
+        if (!sourceHub) {
+          throw new Error('Select a source depot before fulfilling this request.');
+        }
+
+        const sourceItem = sourceHub.items.find((item) => item.sku === existingRequest.sku);
+        if (!sourceItem) {
+          throw new Error(`SKU '${existingRequest.sku}' is not available at ${sourceHub.name}.`);
+        }
+        if (sourceItem.quantityAvailable < existingRequest.quantityRequested) {
+          throw new Error(
+            `Insufficient stock: ${sourceItem.quantityAvailable} available, ${existingRequest.quantityRequested} requested.`
+          );
+        }
+
+        const nextItems = sourceHub.items.map((item) =>
+          item.sku === existingRequest.sku
+            ? {
+                ...item,
+                quantityAvailable: item.quantityAvailable - existingRequest.quantityRequested,
+              }
+            : item
+        );
+        const hasCritical = nextItems.some(
+          (item) => item.quantityAvailable < item.minimumThreshold * 0.6
+        );
+        const hasLow = nextItems.some(
+          (item) => item.quantityAvailable < item.minimumThreshold
+        );
+
+        setSupplyHubs((previous) =>
+          previous.map((hub) =>
+            hub.id === sourceHub.id
+              ? {
+                  ...hub,
+                  items: nextItems,
+                  readinessStatus: hasCritical
+                    ? 'critical_deficit'
+                    : hasLow
+                    ? 'low_stock'
+                    : 'nominal',
+                }
+              : hub
+          )
+        );
+
+        updatedLocal = {
+          ...updatedLocal,
+          hubId: sourceHub.id,
+        };
+
+        setNotifications((previous) => [
+          {
+            id: `not-${Date.now()}`,
+            title: `Resource Request Fulfilled for ${existingRequest.targetDistrict}`,
+            message: `${existingRequest.quantityRequested} units (${existingRequest.sku}) dispatched from ${sourceHub.name} in Demonstration Mode.`,
+            category: 'resource',
+            createdAt: new Date().toISOString(),
+            read: false,
+            targetPage: 'coordination',
+            isDemoRecord: true,
+          },
+          ...previous,
+        ]);
+      }
+
+      setResourceRequests((previous) =>
+        previous.map((request) => (request.id === requestId ? updatedLocal : request))
       );
-      return updatedLocal!;
+      return updatedLocal;
     },
-    [apiConfig]
+    [apiConfig, resourceRequests, supplyHubs]
   );
 
   const markNotificationRead = useCallback(
@@ -840,6 +1083,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resourceRequests,
         selectedIncidentId,
         setSelectedIncidentId,
+        incidentDraft,
+        setIncidentDraft,
         loginWithDemoRole,
         loginViaFlask,
         registerViaFlask,

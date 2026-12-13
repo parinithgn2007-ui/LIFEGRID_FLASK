@@ -1,38 +1,47 @@
 import React, { useState } from 'react';
-import { ArrowLeft, AlertCircle, CheckCircle2, Lock, Server } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Lock,
+  ShieldCheck,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEMO_IMAGES } from '../data/demoData';
+import { DISTRICT_NAMES, INDIA_STATES_AND_UTS } from '../data/districts';
 import { UserRole } from '../types/lifegrid';
 import { ResilientImage } from '../components/SharedUi';
 
-const DISTRICTS = [
-  'Bengaluru Urban',
-  'Kodagu',
-  'Dakshina Kannada',
-  'Mysuru',
-  'Hassan',
-  'Udupi',
-  'Belagavi',
-  'Mumbai Suburban',
-  'Chennai',
+const LOGIN_PORTALS: { role: UserRole; label: string; hint: string }[] = [
+  { role: 'citizen', label: 'Citizen Portal', hint: 'Report hazards & track local incidents' },
+  { role: 'volunteer', label: 'Volunteer Ops', hint: 'Manage duty status & field missions' },
+  { role: 'admin', label: 'Admin SEOC', hint: 'Verify reports, dispatch & supply hubs' },
 ];
 
 export const AuthPage: React.FC = () => {
   const {
+    user,
     navigate,
-    apiConfig,
-    switchDataMode,
+    logout,
     loginViaFlask,
     registerViaFlask,
     loginWithDemoRole,
   } = useApp();
 
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
+  const [loginPortal, setLoginPortal] = useState<UserRole>('citizen');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('+91 ');
   const [role, setRole] = useState<UserRole>('citizen');
+  const [stateName, setStateName] = useState('Karnataka');
   const [district, setDistrict] = useState('Bengaluru Urban');
   const [preferredLanguage, setPreferredLanguage] = useState<'en' | 'kn' | 'bilingual'>(
     'bilingual'
@@ -47,7 +56,7 @@ export const AuthPage: React.FC = () => {
     setFormError(null);
     setFormNotice(null);
 
-    if (!email.trim() || !email.includes('@')) {
+    if (!email.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
       setFormError('Enter a valid email address.');
       return;
     }
@@ -57,8 +66,12 @@ export const AuthPage: React.FC = () => {
     }
 
     if (authTab === 'register') {
+      if (password !== confirmPassword) {
+        setFormError('Password confirmation does not match.');
+        return;
+      }
       if (fullName.trim().length < 2) {
-        setFormError('Enter your full name.');
+        setFormError('Enter your full name (at least 2 characters).');
         return;
       }
       if (phone.replace(/\D/g, '').length < 10) {
@@ -78,7 +91,8 @@ export const AuthPage: React.FC = () => {
           phone: phone.trim(),
           password,
           role,
-          district,
+          district: district.trim() || 'Bengaluru Urban',
+          state: stateName.trim() || 'Karnataka',
           preferredLanguage,
         });
       }
@@ -105,32 +119,30 @@ export const AuthPage: React.FC = () => {
           Back to LIFEGRID AI
         </button>
         <span className="text-xs text-slate-500">
-          {apiConfig.mode === 'demo'
-            ? 'Demonstration Mode · Local Session'
-            : `Live Flask API · ${apiConfig.baseUrl}`}
+          Emergency Response & Coordination Portal
         </span>
       </header>
 
       <div className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
         {/* Left Editorial Panel */}
         <div className="lg:col-span-5 hidden lg:flex flex-col rounded-xl overflow-hidden border border-slate-200 bg-navy-950 text-white">
-          <div className="relative flex-1 min-h-[320px]">
-            <ResilientImage
-              src={DEMO_IMAGES.fieldFlood}
-              alt="Indian state disaster volunteers assisting coastal residents"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-navy-950 via-navy-950/40 to-transparent" />
-            <div className="absolute bottom-0 inset-x-0 p-7">
+          <div className="relative flex-1 min-h-[320px] flex flex-col">
+            <div className="flex-1 overflow-hidden">
+              <ResilientImage
+                src={DEMO_IMAGES.fieldFlood}
+                alt="Indian state disaster volunteers assisting coastal residents"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="bg-navy-950 border-t border-navy-800 p-6">
               <p className="text-xs font-medium text-teal-300">
                 Role-Separated Access Control
               </p>
-              <h2 className="font-display text-2xl font-bold text-white mt-2">
+              <h2 className="font-display text-xl font-bold text-white mt-2">
                 One platform for citizens, verified responders, and SEOC administrators.
               </h2>
-              <p className="text-sm text-slate-300 mt-3 leading-relaxed">
-                When connected to your Python Flask API, sign-in issues JWT Bearer tokens backed by
-                your MySQL user registry. In Demonstration Mode, preview any role instantly.
+              <p className="text-sm text-slate-300 mt-2.5 leading-relaxed">
+                Sign in with your district or citizen credentials to report hazards, coordinate field teams, and monitor relief depot readiness.
               </p>
             </div>
           </div>
@@ -181,32 +193,72 @@ export const AuthPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Mode Switch Banner */}
-            <div className="mt-5 p-4 rounded-lg bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <Server className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" aria-hidden="true" />
-                <div className="text-xs text-slate-600">
-                  <p className="font-semibold text-navy-900">
-                    Backend Connection:{' '}
-                    {apiConfig.mode === 'demo' ? 'Demonstration Mode' : 'Live Flask API'}
+            {user && (
+              <div className="mt-5 p-4 rounded-xl bg-teal-50/70 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-teal-950">
+                  <p className="font-semibold">
+                    Signed in as {user.fullName} ({user.role})
                   </p>
-                  <p className="mt-0.5 font-mono text-[11px] text-slate-500">
-                    {apiConfig.mode === 'demo'
-                      ? 'Uses local demonstration records; no MySQL write occurs.'
-                      : apiConfig.baseUrl}
+                  <p className="text-teal-800 mt-0.5">
+                    Your session is active. Continue to your workspace or sign out to switch accounts.
                   </p>
                 </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => navigate(user.role)}
+                    className="px-3.5 py-1.5 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800"
+                  >
+                    Open {user.role.charAt(0).toUpperCase() + user.role.slice(1)} Console
+                  </button>
+                  <button
+                    type="button"
+                    onClick={logout}
+                    className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50"
+                  >
+                    Sign Out
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  switchDataMode(apiConfig.mode === 'demo' ? 'live_flask' : 'demo')
-                }
-                className="text-xs font-semibold text-teal-700 hover:text-teal-800 whitespace-nowrap"
-              >
-                {apiConfig.mode === 'demo' ? 'Switch to Live Flask' : 'Use Demo Mode'}
-              </button>
-            </div>
+            )}
+
+            {authTab === 'login' && (
+              <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {LOGIN_PORTALS.map((portal) => {
+                  const Icon =
+                    portal.role === 'admin'
+                      ? ShieldCheck
+                      : portal.role === 'volunteer'
+                      ? Users
+                      : UserCheck;
+                  const active = loginPortal === portal.role;
+                  return (
+                    <button
+                      key={portal.role}
+                      type="button"
+                      onClick={() => {
+                        setLoginPortal(portal.role);
+                        setFormError(null);
+                      }}
+                      className={`p-3 rounded-lg border text-left transition-colors ${
+                        active
+                          ? 'border-teal-600 bg-teal-50/60'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Icon
+                          className={`w-4 h-4 ${active ? 'text-teal-700' : 'text-slate-500'}`}
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs font-semibold text-navy-950">{portal.label}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">{portal.hint}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {formError && (
               <div
@@ -287,19 +339,68 @@ export const AuthPage: React.FC = () => {
                   >
                     Password
                   </label>
-                  <input
-                    id="auth-password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-teal-600"
-                  />
+                  <div className="relative">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Minimum 6 characters"
+                      className="w-full pl-3.5 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-teal-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-navy-900"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 
               {authTab === 'register' && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                  <div>
+                    <label
+                      htmlFor="auth-confirm-password"
+                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                    >
+                      Confirm Password
+                    </label>
+                    <input
+                      id="auth-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-teal-600"
+                    />
+                  </div>
+                  <div className="sm:pt-7 text-xs space-y-1">
+                    <p className={password.length >= 6 ? 'text-teal-700 font-medium' : 'text-slate-500'}>
+                      {password.length >= 6 ? '✓' : '•'} At least 6 characters
+                    </p>
+                    <p
+                      className={
+                        confirmPassword && password === confirmPassword
+                          ? 'text-teal-700 font-medium'
+                          : 'text-slate-500'
+                      }
+                    >
+                      {confirmPassword && password === confirmPassword ? '✓' : '•'} Passwords match
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {authTab === 'register' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
                     <label
                       htmlFor="auth-role"
@@ -320,23 +421,47 @@ export const AuthPage: React.FC = () => {
                   </div>
                   <div>
                     <label
+                      htmlFor="auth-state"
+                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                    >
+                      State / UT
+                    </label>
+                    <input
+                      id="auth-state"
+                      type="text"
+                      list="auth-india-states"
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                      placeholder="Any Indian State"
+                      className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                    <datalist id="auth-india-states">
+                      {INDIA_STATES_AND_UTS.map((s) => (
+                        <option key={s} value={s} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label
                       htmlFor="auth-district"
                       className="block text-xs font-medium text-slate-700 mb-1.5"
                     >
                       Primary District
                     </label>
-                    <select
+                    <input
                       id="auth-district"
+                      type="text"
+                      list="auth-india-districts"
                       value={district}
                       onChange={(e) => setDistrict(e.target.value)}
+                      placeholder="Enter any Indian district"
                       className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
-                    >
-                      {DISTRICTS.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
+                    />
+                    <datalist id="auth-india-districts">
+                      {DISTRICT_NAMES.map((d) => (
+                        <option key={d} value={d} />
                       ))}
-                    </select>
+                    </datalist>
                   </div>
                   <div>
                     <label
@@ -368,59 +493,59 @@ export const AuthPage: React.FC = () => {
               >
                 <Lock className="w-4 h-4" aria-hidden="true" />
                 {submitting
-                  ? 'Connecting to Flask Auth...'
+                  ? authTab === 'login'
+                    ? 'Signing In...'
+                    : 'Creating Account...'
                   : authTab === 'login'
-                  ? apiConfig.mode === 'demo'
-                    ? 'Sign In (Demonstration Session)'
-                    : 'Sign In via Flask API'
-                  : apiConfig.mode === 'demo'
-                  ? 'Create Demonstration Account'
-                  : 'Register via Flask API'}
+                  ? 'Sign In'
+                  : 'Create Account'}
               </button>
             </form>
           </div>
 
-          {/* Instant Demonstration Role Entry */}
-          <div className="mt-8 pt-6 border-t border-slate-200">
-            <p className="text-xs font-semibold text-navy-900">
-              Instant Demonstration Access (Preview UI without Flask server)
-            </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Loads labeled demonstration data locally to inspect all 12 role views and workflows.
-            </p>
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <button
-                type="button"
-                onClick={() => loginWithDemoRole('citizen')}
-                className="px-3.5 py-2.5 text-left border border-slate-200 rounded-lg hover:border-teal-600 hover:bg-teal-50/40 transition-colors"
-              >
-                <span className="block text-xs font-semibold text-navy-950">Citizen Demo</span>
-                <span className="block text-[11px] text-slate-500 mt-0.5">
-                  Ananya Rao · Bengaluru
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => loginWithDemoRole('volunteer')}
-                className="px-3.5 py-2.5 text-left border border-slate-200 rounded-lg hover:border-teal-600 hover:bg-teal-50/40 transition-colors"
-              >
-                <span className="block text-xs font-semibold text-navy-950">Volunteer Demo</span>
-                <span className="block text-[11px] text-slate-500 mt-0.5">
-                  Karthik Hegde · Kodagu
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => loginWithDemoRole('admin')}
-                className="px-3.5 py-2.5 text-left border border-slate-200 rounded-lg hover:border-teal-600 hover:bg-teal-50/40 transition-colors"
-              >
-                <span className="block text-xs font-semibold text-navy-950">Admin SEOC Demo</span>
-                <span className="block text-[11px] text-slate-500 mt-0.5">
-                  Dr. Meenakshi Nair · SEOC
-                </span>
-              </button>
+          {/* Development-only Instant Demonstration Role Entry */}
+          {import.meta.env.DEV && (
+            <div className="mt-8 pt-6 border-t border-slate-200">
+              <p className="text-xs font-semibold text-navy-900">
+                Development Mode · Instant Demonstration Access
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Available in local development only to preview role workspaces with sample data.
+              </p>
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  onClick={() => loginWithDemoRole('citizen')}
+                  className="px-3.5 py-2.5 text-left border border-slate-200 rounded-lg hover:border-teal-600 hover:bg-teal-50/40 transition-colors"
+                >
+                  <span className="block text-xs font-semibold text-navy-950">Citizen Demo</span>
+                  <span className="block text-xs text-slate-500 mt-0.5">
+                    Ananya Rao · Bengaluru
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loginWithDemoRole('volunteer')}
+                  className="px-3.5 py-2.5 text-left border border-slate-200 rounded-lg hover:border-teal-600 hover:bg-teal-50/40 transition-colors"
+                >
+                  <span className="block text-xs font-semibold text-navy-950">Volunteer Demo</span>
+                  <span className="block text-xs text-slate-500 mt-0.5">
+                    Karthik Hegde · Kodagu
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loginWithDemoRole('admin')}
+                  className="px-3.5 py-2.5 text-left border border-slate-200 rounded-lg hover:border-teal-600 hover:bg-teal-50/40 transition-colors"
+                >
+                  <span className="block text-xs font-semibold text-navy-950">Admin SEOC Demo</span>
+                  <span className="block text-xs text-slate-500 mt-0.5">
+                    Dr. Meenakshi Nair · SEOC
+                  </span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
