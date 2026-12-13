@@ -1,6 +1,8 @@
+
 from datetime import datetime, timezone
 import math
 import random
+
 from app.extensions import db
 from app.models import (
     Incident,
@@ -104,16 +106,23 @@ def create_incident(user: User, payload: dict) -> dict:
     state = (payload.get("state") or user.state or "India").strip() or "India"
     district = (payload.get("district") or "").strip()
     city_or_town = (payload.get("cityOrTown") or "").strip() or None
-    ward = (payload.get("ward") or "Locality not specified").strip() or "Locality not specified"
+
+    ward_value = (payload.get("ward") or "").strip()
+    ward = "" if ward_value.lower() == "locality not specified" else ward_value
+
     address = (payload.get("address") or "").strip()
     postcode = (payload.get("postcode") or "").strip() or None
     detected_address = (payload.get("detectedAddress") or "").strip() or None
 
     if len(title) < 5:
-        raise ApiError("Incident title must be at least 5 characters.", 400, "validation_error")
+        raise ApiError(
+            "Incident title must be at least 5 characters.", 400, "validation_error"
+        )
     if len(description) < 10:
         raise ApiError(
-            "Incident description must be at least 10 characters.", 400, "validation_error"
+            "Incident description must be at least 10 characters.",
+            400,
+            "validation_error",
         )
     if category not in ALLOWED_CATEGORIES:
         raise ApiError("Invalid incident category.", 400, "validation_error")
@@ -149,21 +158,36 @@ def create_incident(user: User, payload: dict) -> dict:
             latitude = float(raw_lat)
             longitude = float(raw_lng)
         except (TypeError, ValueError):
-            raise ApiError("Valid numeric latitude and longitude are required.", 400, "validation_error")
+            raise ApiError(
+                "Valid numeric latitude and longitude are required.",
+                400,
+                "validation_error",
+            )
 
         if not (math.isfinite(latitude) and math.isfinite(longitude)):
-            raise ApiError("Coordinates must be finite numbers.", 400, "validation_error")
-        if not (-90.0 <= latitude <= 90.0) or not (-180.0 <= longitude <= 180.0):
-            raise ApiError("Coordinates out of valid geographic bounds.", 400, "validation_error")
+            raise ApiError(
+                "Coordinates must be finite numbers.", 400, "validation_error"
+            )
+        if not (-90.0 <= latitude <= 90.0) or not (
+            -180.0 <= longitude <= 180.0
+        ):
+            raise ApiError(
+                "Coordinates out of valid geographic bounds.",
+                400,
+                "validation_error",
+            )
         location_source = raw_source or "manual"
     else:
-        latitude, longitude = DISTRICT_CENTROIDS.get(district, (20.5937, 78.9629))
+        latitude, longitude = DISTRICT_CENTROIDS.get(
+            district, (20.5937, 78.9629)
+        )
         location_source = "district_centroid"
 
     raw_gps_lat = payload.get("gpsLatitude")
     raw_gps_lng = payload.get("gpsLongitude")
     gps_latitude: float | None = None
     gps_longitude: float | None = None
+
     if (
         raw_gps_lat is not None
         and str(raw_gps_lat).strip() != ""
@@ -174,28 +198,48 @@ def create_incident(user: User, payload: dict) -> dict:
             gps_latitude = float(raw_gps_lat)
             gps_longitude = float(raw_gps_lng)
         except (TypeError, ValueError):
-            raise ApiError("gpsLatitude and gpsLongitude must be numeric.", 400, "validation_error")
+            raise ApiError(
+                "gpsLatitude and gpsLongitude must be numeric.",
+                400,
+                "validation_error",
+            )
+
         if not (
             math.isfinite(gps_latitude)
             and math.isfinite(gps_longitude)
             and -90.0 <= gps_latitude <= 90.0
             and -180.0 <= gps_longitude <= 180.0
         ):
-            raise ApiError("GPS coordinates out of valid geographic bounds.", 400, "validation_error")
+            raise ApiError(
+                "GPS coordinates out of valid geographic bounds.",
+                400,
+                "validation_error",
+            )
 
     raw_accuracy = payload.get("locationAccuracyMeters")
     location_accuracy_meters: float | None = None
+
     if raw_accuracy is not None and str(raw_accuracy).strip() != "":
         try:
             location_accuracy_meters = float(raw_accuracy)
         except (TypeError, ValueError):
-            raise ApiError("locationAccuracyMeters must be numeric.", 400, "validation_error")
-        if not math.isfinite(location_accuracy_meters) or location_accuracy_meters < 0 or location_accuracy_meters > 100000:
+            raise ApiError(
+                "locationAccuracyMeters must be numeric.",
+                400,
+                "validation_error",
+            )
+
+        if (
+            not math.isfinite(location_accuracy_meters)
+            or location_accuracy_meters < 0
+            or location_accuracy_meters > 100000
+        ):
             raise ApiError(
                 "locationAccuracyMeters must be between 0 and 100000.",
                 400,
                 "validation_error",
             )
+
     if location_source == "district_centroid":
         location_accuracy_meters = None
         location_captured_at = None
@@ -218,9 +262,14 @@ def create_incident(user: User, payload: dict) -> dict:
     try:
         affected_people = int(payload.get("affectedPeople", 1))
     except (TypeError, ValueError):
-        raise ApiError("affectedPeople must be an integer.", 400, "validation_error")
+        raise ApiError(
+            "affectedPeople must be an integer.", 400, "validation_error"
+        )
+
     if affected_people < 1:
-        raise ApiError("affectedPeople must be at least 1.", 400, "validation_error")
+        raise ApiError(
+            "affectedPeople must be at least 1.", 400, "validation_error"
+        )
 
     reported_by = (payload.get("reportedBy") or user.full_name).strip()
     reporter_phone = (payload.get("reporterPhone") or user.phone).strip()
@@ -235,20 +284,31 @@ def create_incident(user: User, payload: dict) -> dict:
         if not linked_asset:
             raise ApiError("Referenced media asset not found.", 404, "not_found")
         if user.role != "admin" and linked_asset.owner_id != user.id:
-            raise ApiError("You cannot attach another user's media asset.", 403, "forbidden")
+            raise ApiError(
+                "You cannot attach another user's media asset.", 403, "forbidden"
+            )
         raw_image_url = linked_asset.secure_url
         if "isSensitiveMedia" not in payload:
             is_sensitive_media = linked_asset.is_sensitive
     elif raw_image_url:
-        matched_asset = MediaAsset.query.filter_by(secure_url=raw_image_url).first()
+        matched_asset = MediaAsset.query.filter_by(
+            secure_url=raw_image_url
+        ).first()
         if matched_asset:
             if user.role != "admin" and matched_asset.owner_id != user.id:
-                raise ApiError("You cannot attach another user's media asset.", 403, "forbidden")
+                raise ApiError(
+                    "You cannot attach another user's media asset.",
+                    403,
+                    "forbidden",
+                )
             linked_asset = matched_asset
             image_asset_id = matched_asset.id
             if "isSensitiveMedia" not in payload:
                 is_sensitive_media = matched_asset.is_sensitive
-        elif not (raw_image_url.startswith("/src/assets/") or raw_image_url.startswith("assets/")):
+        elif not (
+            raw_image_url.startswith("/src/assets/")
+            or raw_image_url.startswith("assets/")
+        ):
             raise ApiError(
                 "Arbitrary external image URLs are not permitted. Upload photos through /api/v1/media/upload.",
                 400,
@@ -287,6 +347,7 @@ def create_incident(user: User, payload: dict) -> dict:
         image_asset_id=image_asset_id,
         is_sensitive_media=is_sensitive_media,
     )
+
     db.session.add(incident)
     db.session.flush()
 
@@ -304,11 +365,15 @@ def create_incident(user: User, payload: dict) -> dict:
         )
     )
 
+    ward_text = f" ({incident.ward})" if incident.ward else ""
     db.session.add(
         Notification(
             target_role="admin",
             title=f"New {severity.upper()} Incident: {incident.reference_code}",
-            message=f"{incident.title} reported in {incident.district} ({incident.ward}). Pending admin verification.",
+            message=(
+                f"{incident.title} reported in {incident.district}"
+                f"{ward_text}. Pending admin verification."
+            ),
             category="critical_alert" if severity == "critical" else "system",
             linked_incident_id=incident.id,
             target_page="incidents",
@@ -338,7 +403,9 @@ def verify_incident(admin_user: User, incident_id: str, payload: dict) -> dict:
         target_verification = "rejected"
     else:
         raise ApiError(
-            "Verification action must be 'verify' or 'reject'.", 400, "validation_error"
+            "Verification action must be 'verify' or 'reject'.",
+            400,
+            "validation_error",
         )
 
     note = (payload.get("note") or "").strip()
@@ -358,10 +425,11 @@ def verify_incident(admin_user: User, incident_id: str, payload: dict) -> dict:
     incident.verification_status = target_verification
     incident.verified_by_id = admin_user.id
     incident.verified_at = utcnow()
-    incident.verification_note = note
 
     if target_verification == "verified" and incident.status == "reported":
         incident.status = "triaged"
+
+    incident.verification_note = note
 
     db.session.add(
         IncidentTimelineEntry(
@@ -417,9 +485,14 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
     if user.role == "volunteer":
         if assigned_volunteer_id:
             raise ApiError(
-                "Only administrators can assign volunteers to incidents.", 403, "forbidden"
+                "Only administrators can assign volunteers to incidents.",
+                403,
+                "forbidden",
             )
-        volunteer_profile = VolunteerProfile.query.filter_by(user_id=user.id).first()
+
+        volunteer_profile = VolunteerProfile.query.filter_by(
+            user_id=user.id
+        ).first()
         if not volunteer_profile:
             raise ApiError("Linked volunteer profile not found.", 403, "forbidden")
 
@@ -429,6 +502,7 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
             and incident.status == "triaged"
             and incident.district == volunteer_profile.district
         )
+
         if not (is_assigned_to_me or is_open_district_triaged):
             raise ApiError(
                 "You can only update incidents assigned to you or triaged in your district.",
@@ -446,6 +520,7 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
                     409,
                     "conflict",
                 )
+
             incident.assigned_volunteer_id = volunteer_profile.id
             incident.assigned_unit_name = (
                 f"{volunteer_profile.full_name} · {volunteer_profile.call_sign}"
@@ -458,9 +533,14 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
 
     elif user.role == "admin":
         if assigned_volunteer_id:
-            volunteer_profile = db.session.get(VolunteerProfile, assigned_volunteer_id)
+            volunteer_profile = db.session.get(
+                VolunteerProfile, assigned_volunteer_id
+            )
             if not volunteer_profile:
-                raise ApiError("Assigned volunteer profile not found.", 404, "not_found")
+                raise ApiError(
+                    "Assigned volunteer profile not found.", 404, "not_found"
+                )
+
             if (
                 incident.assigned_volunteer_id
                 and incident.assigned_volunteer_id != volunteer_profile.id
@@ -470,6 +550,7 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
                     409,
                     "conflict",
                 )
+
             if (
                 volunteer_profile.active_incident_id
                 and volunteer_profile.active_incident_id != incident.id
@@ -479,6 +560,7 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
                     409,
                     "conflict",
                 )
+
             incident.assigned_volunteer_id = volunteer_profile.id
             incident.assigned_unit_name = (
                 f"{volunteer_profile.full_name} · {volunteer_profile.call_sign}"
@@ -486,21 +568,35 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
             volunteer_profile.availability = "on_mission"
             volunteer_profile.active_incident_id = incident.id
             assigned_profile_in_call = volunteer_profile
+
             if volunteer_profile.user_id:
                 vol_user = db.session.get(User, volunteer_profile.user_id)
                 if vol_user:
                     vol_user.availability = "on_mission"
                     assigned_vol_user_in_call = vol_user
     else:
-        raise ApiError("Only volunteers and administrators can update incident status.", 403, "forbidden")
+        raise ApiError(
+            "Only volunteers and administrators can update incident status.",
+            403,
+            "forbidden",
+        )
 
-    completion_asset_id = (payload.get("completionImageAssetId") or "").strip() or None
+    completion_asset_id = (
+        (payload.get("completionImageAssetId") or "").strip() or None
+    )
+
     if completion_asset_id:
         comp_asset = db.session.get(MediaAsset, completion_asset_id)
         if not comp_asset:
-            raise ApiError("Completion media asset not found.", 404, "not_found")
+            raise ApiError(
+                "Completion media asset not found.", 404, "not_found"
+            )
         if user.role != "admin" and comp_asset.owner_id != user.id:
-            raise ApiError("You cannot attach another user's completion media.", 403, "forbidden")
+            raise ApiError(
+                "You cannot attach another user's completion media.",
+                403,
+                "forbidden",
+            )
         comp_asset.entity_type = "incident"
         comp_asset.entity_id = incident.id
         incident.image_asset_id = comp_asset.id
@@ -511,15 +607,24 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
 
     assigned_vol_for_email = None
     assigned_vol_user_for_email = None
-    if new_status == "resolved" and not was_resolved and incident.assigned_volunteer_id:
-        vol = db.session.get(VolunteerProfile, incident.assigned_volunteer_id)
+
+    if (
+        new_status == "resolved"
+        and not was_resolved
+        and incident.assigned_volunteer_id
+    ):
+        vol = db.session.get(
+            VolunteerProfile, incident.assigned_volunteer_id
+        )
         if vol:
             assigned_vol_for_email = vol
             vol.completed_missions += 1
+
             if vol.active_incident_id == incident.id:
                 vol.active_incident_id = None
                 vol.availability = "available"
                 vol.stop_live_sharing()
+
                 if vol.user_id:
                     vol_user = db.session.get(User, vol.user_id)
                     if vol_user:
@@ -540,7 +645,11 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
                 user_id=incident.reporter_id,
                 title=f"{incident.reference_code} updated to {new_status.replace('_', ' ').title()}",
                 message=note,
-                category="dispatch" if new_status in {"dispatched", "in_progress"} else "system",
+                category=(
+                    "dispatch"
+                    if new_status in {"dispatched", "in_progress"}
+                    else "system"
+                ),
                 linked_incident_id=incident.id,
                 target_page="incidents",
             )
@@ -566,7 +675,9 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
         )
 
     if user.role == "volunteer":
-        vol_profile = VolunteerProfile.query.filter_by(user_id=user.id).first()
+        vol_profile = VolunteerProfile.query.filter_by(
+            user_id=user.id
+        ).first()
         admins = User.query.filter_by(role="admin", is_active=True).all()
         send_volunteer_progress_admin_email(
             incident,
@@ -576,7 +687,12 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
             timeline_entry_id=timeline_entry.id,
         )
 
-    if new_status == "resolved" and not was_resolved and assigned_vol_for_email and assigned_vol_user_for_email:
+    if (
+        new_status == "resolved"
+        and not was_resolved
+        and assigned_vol_for_email
+        and assigned_vol_user_for_email
+    ):
         send_volunteer_completion_email(
             incident, assigned_vol_for_email, assigned_vol_user_for_email
         )
@@ -588,6 +704,7 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
             points_delta=50,
             reason=f"Resolved incident {incident.reference_code}",
         )
+
         if completion_asset_id:
             award_verified_points(
                 user_id=assigned_vol_user_for_email.id,
@@ -640,7 +757,8 @@ def get_incident_map_data(
 
     return {
         "incidents": [
-            i.to_dict(viewer=viewer) for i in inc_query.order_by(Incident.reported_at.desc()).all()
+            i.to_dict(viewer=viewer)
+            for i in inc_query.order_by(Incident.reported_at.desc()).all()
         ],
         "volunteers": [v.to_dict(viewer=viewer) for v in vol_query.all()],
         "supplyHubs": [h.to_dict() for h in hub_query.all()],

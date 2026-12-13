@@ -721,64 +721,121 @@ def analyze_incident_image(file_obj: FileStorage | None, image_url: str | None =
     }
 
 
-def conversational_copilot(payload: dict) -> dict:
+
+
+def conversational_copilot(payload: dict, current_user) -> dict:
     if not isinstance(payload, dict):
         raise ApiError("Request body must be JSON.", 400, "invalid_payload")
 
-    message = (payload.get("message") or "").strip()
-    role = (payload.get("role") or "citizen").strip().lower()
-    district = (payload.get("district") or "Karnataka").strip()
+    message = payload.get("message") or ""
+    if not isinstance(message, str):
+        raise ApiError("message must be a string.", 400, "validation_error")
 
+    message = message.strip()
     if not message:
         raise ApiError("message is required.", 400, "validation_error")
 
+    # Use authenticated account details, never frontend-supplied identity.
+    role = (current_user.role or "citizen").strip().lower()
+    user_district = (current_user.district or "Karnataka").strip()
+    is_admin = role == "admin"
+
+    # Build queries according to the authenticated user's permissions.
+    incident_query = Incident.query.filter(
+        Incident.status != "resolved"
+    )
+    hub_query = SupplyHub.query.filter(
+        SupplyHub.readiness_status != "nominal"
+    )
+    volunteer_query = VolunteerProfile.query.filter_by(
+        availability="available"
+    )
+    gap_query = ReliefGapZone.query.filter_by(
+        gap_severity="severe"
+    )
+
+    # Non-admin users can access operational summaries only for
+    # their registered district.
+    if not is_admin:
+        incident_query = incident_query.filter(
+            Incident.district == user_district
+        )
+        hub_query = hub_query.filter(
+            SupplyHub.district == user_district
+        )
+        volunteer_query = volunteer_query.filter(
+            VolunteerProfile.district == user_district
+        )
+        gap_query = gap_query.filter(
+            ReliefGapZone.district == user_district
+        )
+
     open_incidents = (
-        Incident.query.filter(Incident.status != "resolved")
+        incident_query
         .order_by(Incident.reported_at.desc())
         .all()
     )
-    deficit_hubs = SupplyHub.query.filter(SupplyHub.readiness_status != "nominal").all()
-    available_vols = VolunteerProfile.query.filter_by(availability="available").all()
-    severe_gaps = ReliefGapZone.query.filter_by(gap_severity="severe").all()
+    deficit_hubs = hub_query.all()
+    available_vols = volunteer_query.all()
+    severe_gaps = gap_query.all()
 
-    district_incidents = [i for i in open_incidents if i.district.lower() == district.lower()]
-    referenced_incidents = (district_incidents or open_incidents)[:4]
-    ref_codes = [i.reference_code for i in referenced_incidents]
+    referenced_incidents = open_incidents[:4]
+    ref_codes = [
+        incident.reference_code
+        for incident in referenced_incidents
+    ]
+
+    display_district = "All districts" if is_admin else user_district
 
     provider = get_gemini_provider()
+
     if provider:
         db_context = {
             "userRole": role,
-            "userDistrict": district,
+            "userDistrict": display_district,
             "openIncidentCount": len(open_incidents),
             "sampleOpenIncidents": [
                 {
-                    "ref": i.reference_code,
-                    "title": i.title,
-                    "district": i.district,
-                    "severity": i.severity,
-                    "status": i.status,
+                    "ref": incident.reference_code,
+                    "title": incident.title,
+                    "district": incident.district,
+                    "severity": incident.severity,
+                    "status": incident.status,
                 }
-                for i in referenced_incidents
+                for incident in referenced_incidents
             ],
             "deficitHubs": [
-                {"name": h.name, "district": h.district, "status": h.readiness_status}
-                for h in deficit_hubs[:5]
+                {
+                    "name": hub.name,
+                    "district": hub.district,
+                    "status": hub.readiness_status,
+                }
+                for hub in deficit_hubs[:5]
             ],
             "availableResponders": len(available_vols),
             "severeGaps": [
-                {"district": g.district, "ward": g.taluk_or_ward, "shortage": g.primary_shortage}
-                for g in severe_gaps[:5]
+                {
+                    "district": gap.district,
+                    "ward": gap.taluk_or_ward,
+                    "shortage": gap.primary_shortage,
+                }
+                for gap in severe_gaps[:5]
             ],
         }
+
         prompt = (
-            "You are the LIFEGRID AI Operational Copilot. Answer the user's question concisely using ONLY "
-            "the provided live database telemetry. Never invent incidents or claim automatic dispatch; "
-            "state that coordinators must approve any actions.\n"
-            f"Telemetry: {db_context}\nUser Question: {message}"
+            "You are the LIFEGRID AI Operational Copilot. "
+            "Answer the user's question concisely using ONLY "
+            "the provided live database telemetry. "
+            "Never invent incidents or claim automatic dispatch. "
+            "State that coordinators must approve any actions.\n"
+            f"Telemetry: {db_context}\n"
+            f"User Question: {message}"
         )
+
         try:
             reply_text = provider.generate_text(prompt)
+
             if reply_text:
                 return {
                     "id": f"msg-{uuid.uuid4().hex[:10]}",
@@ -787,26 +844,48 @@ def conversational_copilot(payload: dict) -> dict:
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                     "referencedIncidentIds": ref_codes,
                 }
-        except AiProviderError as exc:
-            log_provider_fallback("conversational_copilot", exc)
 
+        except AiProviderError as exc:
+            log_provider_fallback(
+                "conversational_copilot",
+                exc,
+            )
+
+    # Safe deterministic fallback when Gemini is unavailable.
     if not open_incidents and not deficit_hubs and not severe_gaps:
         fallback_text = (
-            f"Currently there are 0 active incidents and 0 flagged depot deficits in the database for {district}. "
-            f"Available responders on record: {len(available_vols)}. All recommendations remain advisory."
+            f"Currently there are 0 active incidents and "
+            f"0 flagged depot deficits in the database for "
+            f"{display_district}. "
+            f"Available responders on record: {len(available_vols)}. "
+            "All recommendations remain advisory."
         )
     else:
-        critical_count = sum(1 for i in open_incidents if i.severity == "critical")
+        critical_count = sum(
+            1
+            for incident in open_incidents
+            if incident.severity == "critical"
+        )
+
         parts = [
-            f"Database status ({role} view · {district}): {len(open_incidents)} open incident(s) ({critical_count} critical)",
+            (
+                f"Database status ({role} view - {display_district}): "
+                f"{len(open_incidents)} open incident(s) "
+                f"({critical_count} critical)"
+            ),
             f"{len(available_vols)} available responder(s)",
             f"{len(deficit_hubs)} depot(s) below nominal threshold",
         ]
+
         if severe_gaps:
-            parts.append(f"{len(severe_gaps)} severe relief gap zone(s)")
+            parts.append(
+                f"{len(severe_gaps)} severe relief gap zone(s)"
+            )
+
         fallback_text = (
             "; ".join(parts)
-            + ". Coordinators must review and approve any incident verification, dispatch, or stock transfer."
+            + ". Coordinators must review and approve any incident "
+            "verification, dispatch, or stock transfer."
         )
 
     return {

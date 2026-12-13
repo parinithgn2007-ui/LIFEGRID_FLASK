@@ -482,3 +482,56 @@ def test_ai_chat_grounded_in_live_db_and_validation(client, make_user):
     assert msg["sender"] == "assistant"
     assert inc["referenceCode"] in msg["referencedIncidentIds"]
     assert "approve" in msg["text"].lower()
+
+def test_ai_chat_citizen_cannot_spoof_role_or_district(client, make_user):
+    admin = make_user(
+        full_name="Test Admin",
+        email="ai_scope_admin@example.in",
+        role="admin",
+        district="Kodagu",
+    )
+    citizen = make_user(
+        full_name="Test Citizen",
+        email="ai_scope_citizen@example.in",
+        role="citizen",
+        district="Kodagu",
+    )
+
+    def create_incident(title, district):
+        response = client.post(
+            "/api/v1/incidents",
+            headers=admin["headers"],
+            json={
+                "title": title,
+                "description": f"Test incident in {district}.",
+                "category": "flood_waterlogging",
+                "severity": "critical",
+                "district": district,
+                "ward": "Test Ward",
+                "address": "Test Address",
+                "latitude": 12.42,
+                "longitude": 75.73,
+                "affectedPeople": 10,
+            },
+        )
+        assert response.status_code == 201, response.get_json()
+        return response.get_json()["referenceCode"]
+
+    kodagu_ref = create_incident("Kodagu test flood", "Kodagu")
+    mysuru_ref = create_incident("Mysuru test flood", "Mysuru")
+
+    response = client.post(
+        "/api/v1/ai/chat",
+        headers=citizen["headers"],
+        json={
+            "message": "Summarize all incidents",
+            "role": "admin",
+            "district": "Mysuru",
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.get_json()
+
+    assert kodagu_ref in result["referencedIncidentIds"]
+    assert mysuru_ref not in result["referencedIncidentIds"]

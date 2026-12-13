@@ -1,4 +1,5 @@
-from sqlalchemy import or_
+
+from sqlalchemy import and_, or_
 
 from app.extensions import db
 from app.models import Notification, User
@@ -9,8 +10,14 @@ def _visible_notifications_query(user: User):
     return Notification.query.filter(
         or_(
             Notification.user_id == user.id,
-            Notification.target_role == user.role,
-            (Notification.user_id.is_(None) & Notification.target_role.is_(None)),
+            and_(
+                Notification.user_id.is_(None),
+                Notification.target_role == user.role,
+            ),
+            and_(
+                Notification.user_id.is_(None),
+                Notification.target_role.is_(None),
+            ),
         )
     )
 
@@ -30,8 +37,13 @@ def mark_notification_read(user: User, notification_id: str) -> dict:
 
     is_visible = (
         notif.user_id == user.id
-        or notif.target_role == user.role
-        or (notif.user_id is None and notif.target_role is None)
+        or (
+            notif.user_id is None
+            and (
+                notif.target_role == user.role
+                or notif.target_role is None
+            )
+        )
     )
     if not is_visible:
         raise ApiError("You do not have access to this notification.", 403, "forbidden")

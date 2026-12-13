@@ -1,3 +1,4 @@
+
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
 
@@ -70,16 +71,25 @@ def ai_analyze_image():
     get_current_user()
     file_obj = request.files.get("image")
     image_url = request.form.get("imageUrl")
+
     if not file_obj and not image_url:
         json_body = request.get_json(silent=True)
         if isinstance(json_body, dict):
             image_url = json_body.get("imageUrl")
-    return jsonify(analyze_incident_image(file_obj=file_obj, image_url=image_url)), 200
+
+    return jsonify(
+        analyze_incident_image(
+            file_obj=file_obj,
+            image_url=image_url,
+        )
+    ), 200
 
 
 @ai_bp.post("/chat")
 @jwt_required()
 def ai_chat():
-    get_current_user()
+    current_user = get_current_user()
     payload = request.get_json(silent=True) or {}
-    return jsonify(conversational_copilot(payload)), 200
+    return jsonify(
+        conversational_copilot(payload, current_user)
+    ), 200
