@@ -236,7 +236,7 @@ export const AdminCommandCentre: React.FC = () => {
         </section>
 
         {/* 4-Column Command KPI Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200/80 rounded-2xl shadow-sm divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
           <div className="p-5">
             <p className="text-xs text-slate-500">Critical Active Incidents</p>
             <p className="font-display text-2xl sm:text-3xl font-bold text-red-700 mt-1 tabular-nums">
@@ -276,7 +276,7 @@ export const AdminCommandCentre: React.FC = () => {
         </section>
 
         {/* Triage & Dispatch Table */}
-        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <section className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-bold text-navy-950">
@@ -419,7 +419,7 @@ export const AdminCommandCentre: React.FC = () => {
 
         {/* Bottom Command Split: Supply Hub Readiness + AI Intelligence Shortcut */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
+          <section className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h2 className="font-display text-base font-bold text-navy-950">
                 Regional Depot Stock Posture
@@ -478,7 +478,7 @@ export const AdminCommandCentre: React.FC = () => {
             </div>
           </section>
 
-          <section className="lg:col-span-5 bg-navy-950 text-white rounded-xl p-6 flex flex-col justify-between border border-navy-900">
+          <section className="lg:col-span-5 bg-[radial-gradient(circle_at_90%_10%,rgba(45,212,191,0.18),transparent_34%),linear-gradient(135deg,#071629_0%,#102d4b_100%)] text-white rounded-2xl p-6 flex flex-col justify-between shadow-xl shadow-navy-950/10 border border-navy-900">
             <div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-teal-300">
