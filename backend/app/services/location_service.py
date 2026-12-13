@@ -72,7 +72,7 @@ def reverse_geocode_coordinates(latitude: float, longitude: float) -> dict:
                     "lat": f"{latitude:.6f}",
                     "lon": f"{longitude:.6f}",
                     "addressdetails": 1,
-                    "zoom": 18,
+                    "zoom": 14,
                     "accept-language": "en",
                 },
                 headers={
