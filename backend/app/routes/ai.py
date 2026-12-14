@@ -28,33 +28,33 @@ def ai_classify():
 @ai_bp.post("/duplicates")
 @jwt_required()
 def ai_duplicates():
-    get_current_user()
+    current_user = get_current_user()
     payload = request.get_json(silent=True) or {}
-    return jsonify(find_duplicate_candidates(payload)), 200
+    return jsonify(find_duplicate_candidates(payload, current_user=current_user)), 200
 
 
 @ai_bp.post("/situation-summary")
 @jwt_required()
 def ai_situation_summary():
-    get_current_user()
+    current_user = get_current_user()
     payload = request.get_json(silent=True) or {}
-    return jsonify(generate_situation_summary(payload)), 200
+    return jsonify(generate_situation_summary(payload, current_user=current_user)), 200
 
 
 @ai_bp.post("/demand-prediction")
 @jwt_required()
 def ai_demand_prediction():
-    get_current_user()
+    current_user = get_current_user()
     payload = request.get_json(silent=True) or {}
-    return jsonify(predict_resource_demand(payload)), 200
+    return jsonify(predict_resource_demand(payload, current_user=current_user)), 200
 
 
 @ai_bp.post("/smart-match")
 @jwt_required()
 def ai_smart_match():
-    get_current_user()
+    current_user = get_current_user()
     payload = request.get_json(silent=True) or {}
-    return jsonify(compute_smart_matches(payload)), 200
+    return jsonify(compute_smart_matches(payload, current_user=current_user)), 200
 
 
 @ai_bp.post("/translate")

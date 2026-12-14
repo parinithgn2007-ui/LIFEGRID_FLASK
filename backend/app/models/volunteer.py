@@ -72,6 +72,13 @@ class VolunteerProfile(db.Model):
                 or (self.user_id and getattr(viewer, "id", None) == self.user_id)
             )
         )
+        can_view_contact = bool(
+            viewer
+            and (
+                getattr(viewer, "role", None) in {"admin", "volunteer"}
+                or (self.user_id and getattr(viewer, "id", None) == self.user_id)
+            )
+        )
         live_active = can_view_live and self.has_active_live_share()
         data = {
             "id": self.id,
@@ -85,7 +92,7 @@ class VolunteerProfile(db.Model):
             "availability": self.availability,
             "latitude": self.latitude,
             "longitude": self.longitude,
-            "phone": self.phone,
+            "phone": self.phone if can_view_contact else "Restricted to coordinators",
             "completedMissions": self.completed_missions,
             "verifiedCredential": self.verified_credential,
         }

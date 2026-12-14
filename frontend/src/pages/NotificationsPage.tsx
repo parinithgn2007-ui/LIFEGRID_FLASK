@@ -266,6 +266,11 @@ export const NotificationsPage: React.FC = () => {
                           >
                             {row.status}
                           </span>
+                          {row.errorSummary && (
+                            <p className="text-[11px] text-red-700 mt-1 max-w-xs break-words">
+                              {row.errorSummary}
+                            </p>
+                          )}
                         </td>
                         <td className="py-2.5 px-4 text-right font-mono tabular-nums">
                           {row.attempts}

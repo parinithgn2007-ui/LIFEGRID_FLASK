@@ -23,6 +23,7 @@ from app.services.email_service import (
     send_new_incident_admin_emails,
     send_volunteer_assignment_email,
     send_volunteer_completion_email,
+    send_volunteer_dispatch_update_email,
     send_volunteer_progress_admin_email,
 )
 from app.services.recognition_service import award_verified_points
@@ -667,12 +668,49 @@ def update_incident_status(user: User, incident_id: str, payload: dict) -> dict:
             )
         )
 
+    if (
+        user.role == "admin"
+        and incident.assigned_volunteer_id
+        and not assigned_vol_user_in_call
+        and not (new_status == "resolved" and not was_resolved)
+    ):
+        assigned_vol = db.session.get(VolunteerProfile, incident.assigned_volunteer_id)
+        if assigned_vol and assigned_vol.user_id:
+            vol_user = db.session.get(User, assigned_vol.user_id)
+            if vol_user and vol_user.is_active and vol_user.id != user.id:
+                db.session.add(
+                    Notification(
+                        user_id=vol_user.id,
+                        title=f"Dispatch Update: {incident.reference_code} ({new_status.replace('_', ' ').title()})",
+                        message=note,
+                        category="dispatch",
+                        linked_incident_id=incident.id,
+                        target_page="volunteer",
+                    )
+                )
+
     db.session.commit()
 
     if assigned_profile_in_call and assigned_vol_user_in_call:
         send_volunteer_assignment_email(
             incident, assigned_profile_in_call, assigned_vol_user_in_call
         )
+    elif (
+        user.role == "admin"
+        and incident.assigned_volunteer_id
+        and not (new_status == "resolved" and not was_resolved)
+    ):
+        assigned_vol = db.session.get(VolunteerProfile, incident.assigned_volunteer_id)
+        if assigned_vol and assigned_vol.user_id:
+            vol_user = db.session.get(User, assigned_vol.user_id)
+            if vol_user and vol_user.id != user.id:
+                send_volunteer_dispatch_update_email(
+                    incident,
+                    assigned_vol,
+                    vol_user,
+                    note=note,
+                    timeline_entry_id=timeline_entry.id,
+                )
 
     if user.role == "volunteer":
         vol_profile = VolunteerProfile.query.filter_by(

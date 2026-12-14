@@ -90,7 +90,7 @@ export const AuthPage: React.FC = () => {
           email: email.trim(),
           phone: phone.trim(),
           password,
-          role,
+          role: role === 'volunteer' ? 'volunteer' : 'citizen',
           district: district.trim() || 'Bengaluru Urban',
           state: stateName.trim() || 'Karnataka',
           preferredLanguage,
@@ -410,13 +410,12 @@ export const AuthPage: React.FC = () => {
                     </label>
                     <select
                       id="auth-role"
-                      value={role}
+                      value={role === 'volunteer' ? 'volunteer' : 'citizen'}
                       onChange={(e) => setRole(e.target.value as UserRole)}
                       className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
                     >
                       <option value="citizen">Citizen</option>
                       <option value="volunteer">Verified Volunteer</option>
-                      <option value="admin">Admin Coordinator</option>
                     </select>
                   </div>
                   <div>

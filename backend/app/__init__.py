@@ -1,7 +1,12 @@
 import os
 from flask import Flask, jsonify
 
-from app.config import CONFIG_MAP, _build_mysql_uri_from_env, load_backend_dotenv
+from app.config import (
+    CONFIG_MAP,
+    _build_mysql_uri_from_env,
+    _parse_admin_emails,
+    load_backend_dotenv,
+)
 from app.extensions import cors, db, jwt, migrate
 from app.utils.errors import register_error_handlers
 
@@ -25,10 +30,16 @@ def create_app(config_name: str | None = None) -> Flask:
         )
         app.config["EMAIL_PROVIDER"] = os.getenv("EMAIL_PROVIDER", "resend")
         app.config["RESEND_API_KEY"] = os.getenv("RESEND_API_KEY", "")
-        app.config["EMAIL_FROM"] = os.getenv(
-            "EMAIL_FROM", "LIFEGRID Emergency Ops <notifications@lifegrid.local>"
+        app.config["EMAIL_FROM"] = (
+            os.getenv("EMAIL_FROM")
+            or os.getenv("RESEND_FROM_EMAIL")
+            or "LIFEGRID Emergency Ops <notifications@lifegrid.local>"
         )
         app.config["EMAIL_REPLY_TO"] = os.getenv("EMAIL_REPLY_TO", "")
+        app.config["AUTHORIZED_ADMIN_EMAILS"] = _parse_admin_emails(
+            os.getenv("AUTHORIZED_ADMIN_EMAILS"),
+            os.getenv("ADMIN_EMAIL"),
+        )
 
     if env_name == "production":
         app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "")
@@ -82,9 +93,11 @@ def create_app(config_name: str | None = None) -> Flask:
 
     # Import models so SQLAlchemy metadata & Flask-Migrate detect all tables
     from app import models  # noqa: F401
+    from app.cli import register_cli_commands
     from app.routes import register_blueprints
 
     register_blueprints(app)
+    register_cli_commands(app)
     register_error_handlers(app)
 
     return app
