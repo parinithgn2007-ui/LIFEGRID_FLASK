@@ -195,6 +195,141 @@ def assign_volunteer_to_incident(admin_user: User, volunteer_id: str, incident_i
     return {"volunteer": volunteer.to_dict(viewer=admin_user), "incident": incident.to_dict(viewer=admin_user)}
 
 
+
+def _volunteer_call_state(incident: Incident) -> dict | None:
+    """Read the latest volunteer call and its acceptances from the existing incident timeline."""
+    required_marker = "[LIFEGRID_CALL_REQUIRED="
+    accepted_marker = "[LIFEGRID_CALL_ACCEPTED="
+    create_index = -1
+    required_count = 0
+
+    for index, entry in enumerate(incident.timeline or []):
+        note = entry.note or ""
+        marker_at = note.find(required_marker)
+        if marker_at < 0:
+            continue
+        value_start = marker_at + len(required_marker)
+        value_end = note.find("]", value_start)
+        if value_end < 0:
+            continue
+        try:
+            candidate = int(note[value_start:value_end])
+        except (TypeError, ValueError):
+            continue
+        if candidate > 0:
+            create_index = index
+            required_count = candidate
+
+    if create_index < 0:
+        return None
+
+    accepted_call_signs: set[str] = set()
+    for entry in (incident.timeline or [])[create_index + 1 :]:
+        note = entry.note or ""
+        cursor = 0
+        while True:
+            marker_at = note.find(accepted_marker, cursor)
+            if marker_at < 0:
+                break
+            value_start = marker_at + len(accepted_marker)
+            value_end = note.find("]", value_start)
+            if value_end < 0:
+                break
+            call_sign = note[value_start:value_end].strip()
+            if call_sign:
+                accepted_call_signs.add(call_sign)
+            cursor = value_end + 1
+
+    accepted_count = len(accepted_call_signs)
+    remaining_count = max(0, required_count - accepted_count)
+    return {
+        "requiredVolunteers": required_count,
+        "acceptedVolunteers": accepted_count,
+        "remainingVolunteers": remaining_count,
+        "acceptedCallSigns": sorted(accepted_call_signs),
+        "isOpen": (
+            remaining_count > 0
+            and incident.status != "resolved"
+            and incident.verification_status != "rejected"
+        ),
+    }
+
+
+def create_volunteer_call(
+    admin_user: User, incident_id: str, required_volunteers: object
+) -> dict:
+    if isinstance(required_volunteers, bool):
+        raise ApiError("requiredVolunteers must be a whole number.", 400, "validation_error")
+    try:
+        required_count = int(required_volunteers)
+    except (TypeError, ValueError):
+        raise ApiError("requiredVolunteers must be a whole number.", 400, "validation_error")
+    if required_count < 1 or required_count > 100:
+        raise ApiError("requiredVolunteers must be between 1 and 100.", 400, "validation_error")
+
+    incident = db.session.get(Incident, incident_id)
+    if not incident:
+        raise ApiError("Incident not found.", 404, "not_found")
+    if incident.status == "resolved" or incident.verification_status == "rejected":
+        raise ApiError("A volunteer call cannot be opened for a closed or rejected incident.", 400, "invalid_state")
+    if incident.verification_status != "verified":
+        raise ApiError("Verify the incident before opening a volunteer call.", 400, "invalid_state")
+    if _volunteer_call_state(incident):
+        raise ApiError("A volunteer call already exists for this incident.", 409, "conflict")
+
+    db.session.add(
+        IncidentTimelineEntry(
+            incident_id=incident.id,
+            status=incident.status,
+            actor=admin_user.full_name,
+            note=(
+                f"Volunteer call opened: {required_count} responders requested. "
+                f"[LIFEGRID_CALL_REQUIRED={required_count}]"
+            ),
+        )
+    )
+    db.session.commit()
+    db.session.expire(incident, ["timeline"])
+    return _volunteer_call_state(incident) or {}
+
+
+def accept_volunteer_call(user: User, incident_id: str) -> dict:
+    volunteer = get_volunteer_by_user(user)
+    incident = db.session.get(Incident, incident_id)
+    if not incident:
+        raise ApiError("Incident not found.", 404, "not_found")
+    if incident.status == "resolved" or incident.verification_status == "rejected":
+        raise ApiError("This incident is no longer accepting volunteers.", 400, "invalid_state")
+    if incident.verification_status != "verified":
+        raise ApiError("This incident has not been verified yet.", 400, "invalid_state")
+    if volunteer.district.strip().lower() != incident.district.strip().lower():
+        raise ApiError("You can only accept volunteer calls in your district.", 403, "forbidden")
+    if volunteer.availability != "available":
+        raise ApiError("Your duty status must be Available to accept a volunteer call.", 409, "conflict")
+
+    call_state = _volunteer_call_state(incident)
+    if not call_state:
+        raise ApiError("No volunteer call is open for this incident.", 404, "not_found")
+    if volunteer.call_sign in call_state["acceptedCallSigns"]:
+        raise ApiError("You have already accepted this volunteer call.", 409, "conflict")
+    if call_state["remainingVolunteers"] <= 0:
+        raise ApiError("The volunteer call is already full.", 409, "conflict")
+
+    db.session.add(
+        IncidentTimelineEntry(
+            incident_id=incident.id,
+            status=incident.status,
+            actor=volunteer.full_name,
+            note=(
+                f"{volunteer.full_name} ({volunteer.call_sign}) accepted the volunteer call. "
+                f"[LIFEGRID_CALL_ACCEPTED={volunteer.call_sign}]"
+            ),
+        )
+    )
+    db.session.commit()
+    db.session.expire(incident, ["timeline"])
+    return _volunteer_call_state(incident) or {}
+
 def update_volunteer_availability(user: User, volunteer_id: str, availability: str) -> dict:
     volunteer = db.session.get(VolunteerProfile, volunteer_id)
     if not volunteer:

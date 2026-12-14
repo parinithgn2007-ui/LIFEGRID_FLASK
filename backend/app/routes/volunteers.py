@@ -2,7 +2,9 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
 
 from app.services.volunteer_service import (
+    accept_volunteer_call,
     assign_volunteer_to_incident,
+    create_volunteer_call,
     get_volunteer_by_user,
     list_volunteers,
     start_live_location_sharing,
@@ -69,6 +71,25 @@ def stop_my_live_location():
     user = get_current_user()
     updated = stop_live_location_sharing(user)
     return jsonify(updated), 200
+
+
+@volunteers_bp.post("/incidents/<incident_id>/call")
+@require_roles("admin")
+def open_incident_volunteer_call(incident_id: str):
+    admin_user = get_current_user()
+    payload = request.get_json(silent=True) or {}
+    result = create_volunteer_call(
+        admin_user, incident_id, payload.get("requiredVolunteers")
+    )
+    return jsonify(result), 201
+
+
+@volunteers_bp.post("/me/incidents/<incident_id>/accept")
+@require_roles("volunteer")
+def accept_incident_volunteer_call(incident_id: str):
+    volunteer_user = get_current_user()
+    result = accept_volunteer_call(volunteer_user, incident_id)
+    return jsonify(result), 200
 
 
 @volunteers_bp.post("/<volunteer_id>/assign")

@@ -22,6 +22,7 @@ import {
   formatTimeAgo,
 } from '../components/SharedUi';
 import { IncidentStatus } from '../types/lifegrid';
+import { getVolunteerCallProgress } from '../utils/volunteerCalls';
 
 export const VolunteerDashboard: React.FC = () => {
   const {
@@ -53,6 +54,7 @@ export const VolunteerDashboard: React.FC = () => {
   >({});
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [updatingAvail, setUpdatingAvail] = useState(false);
+  const [acceptingCallId, setAcceptingCallId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
@@ -196,6 +198,45 @@ export const VolunteerDashboard: React.FC = () => {
     : [];
 
   const allMissionIncidents = [...assignedIncidents, ...availableDistrictIncidents];
+  const volunteerCalls = currentVolunteer
+    ? incidents.flatMap((incident) => {
+        if (
+          incident.district.trim().toLowerCase() !== currentVolunteer.district.trim().toLowerCase() ||
+          incident.status === 'resolved'
+        ) {
+          return [];
+        }
+        const progress = getVolunteerCallProgress(incident);
+        if (!progress) return [];
+        const hasAccepted = progress.acceptedCallSigns.includes(currentVolunteer.callSign);
+        if (!progress.isOpen && !hasAccepted) return [];
+        return [{ incident, progress, hasAccepted }];
+      })
+    : [];
+
+
+  const handleAcceptVolunteerCall = async (incidentId: string) => {
+    if (!currentVolunteer || currentVolunteer.availability !== 'available') {
+      setActionError('Set your duty status to Available before accepting a volunteer call.');
+      return;
+    }
+    setAcceptingCallId(incidentId);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const progress = await lifegridFlaskApi.volunteers.acceptCall(apiConfig, incidentId);
+      await refreshWorkspaceData();
+      setActionNotice(
+        progress.remainingVolunteers === 0
+          ? 'Your acceptance was recorded. The volunteer requirement is now fulfilled.'
+          : \`Your acceptance was recorded. \${progress.remainingVolunteers} more volunteer(s) needed.\`
+      );
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to accept this volunteer call.');
+    } finally {
+      setAcceptingCallId(null);
+    }
+  };
 
   const handleAvailabilityChange = async (
     nextAvail: 'available' | 'on_mission' | 'off_duty'
@@ -436,6 +477,76 @@ export const VolunteerDashboard: React.FC = () => {
                   <Radio className="w-3.5 h-3.5" aria-hidden="true" />
                   {sharingBusy ? 'Starting...' : 'Start Live Location Sharing'}
                 </button>
+              )}
+            </div>
+          </section>
+        )}
+
+        {apiConfig.mode === 'live_flask' && currentVolunteer && (
+          <section className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200">
+              <h2 className="font-display text-base font-bold text-navy-950">Volunteer Calls in Your District</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Accept a response call when you are available to help with the incident.
+              </p>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {volunteerCalls.length === 0 ? (
+                <p className="p-6 text-xs text-slate-500">There are no open volunteer calls in your district right now.</p>
+              ) : (
+                volunteerCalls.map(({ incident, progress, hasAccepted }) => {
+                  const percent = Math.min(
+                    100,
+                    Math.round((progress.acceptedVolunteers / progress.requiredVolunteers) * 100)
+                  );
+                  const canAccept =
+                    progress.isOpen &&
+                    !hasAccepted &&
+                    currentVolunteer.availability === 'available' &&
+                    acceptingCallId !== incident.id;
+                  return (
+                    <div key={incident.id} className="p-5 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs text-slate-500">{incident.referenceCode} · {incident.district}</p>
+                          <h3 className="text-sm font-semibold text-navy-950 mt-0.5">{incident.title}</h3>
+                          <p className="text-xs text-slate-600 mt-1">{incident.description}</p>
+                        </div>
+                        <span className="text-xs font-semibold text-teal-800 whitespace-nowrap">
+                          {progress.acceptedVolunteers}/{progress.requiredVolunteers} accepted
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-full rounded-full bg-teal-600" style={{ width: \`\${percent}%\` }} />
+                      </div>
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <p className="text-xs text-slate-600">
+                          {hasAccepted
+                            ? 'You have accepted this call.'
+                            : progress.remainingVolunteers === 0
+                            ? 'The volunteer requirement is fulfilled.'
+                            : \`\${progress.remainingVolunteers} more volunteer(s) needed.\`}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={!canAccept}
+                          onClick={() => void handleAcceptVolunteerCall(incident.id)}
+                          className="px-4 py-2 text-xs font-semibold bg-teal-700 text-white rounded-lg hover:bg-teal-800 disabled:opacity-50"
+                        >
+                          {hasAccepted
+                            ? 'Call Accepted'
+                            : acceptingCallId === incident.id
+                            ? 'Accepting...'
+                            : progress.remainingVolunteers === 0
+                            ? 'Call Filled'
+                            : currentVolunteer.availability !== 'available'
+                            ? 'Set Status to Available'
+                            : 'Accept Call'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </section>

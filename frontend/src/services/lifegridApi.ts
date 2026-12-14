@@ -410,6 +410,29 @@ export const lifegridFlaskApi = {
   },
 
   volunteers: {
+    createCall(config: ApiConfig, incidentId: string, requiredVolunteers: number) {
+      return requestFlask<{
+        requiredVolunteers: number;
+        acceptedVolunteers: number;
+        remainingVolunteers: number;
+        acceptedCallSigns: string[];
+        isOpen: boolean;
+      }>(config, \`/volunteers/incidents/\${incidentId}/call\`, {
+        method: 'POST',
+        body: JSON.stringify({ requiredVolunteers }),
+      });
+    },
+    acceptCall(config: ApiConfig, incidentId: string) {
+      return requestFlask<{
+        requiredVolunteers: number;
+        acceptedVolunteers: number;
+        remainingVolunteers: number;
+        acceptedCallSigns: string[];
+        isOpen: boolean;
+      }>(config, \`/volunteers/me/incidents/\${incidentId}/accept\`, {
+        method: 'POST',
+      });
+    },
     list(config: ApiConfig) {
       return requestFlask<VolunteerUnit[]>(config, '/volunteers', { method: 'GET' });
     },

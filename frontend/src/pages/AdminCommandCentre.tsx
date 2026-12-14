@@ -14,6 +14,7 @@ import { useApp } from '../context/AppContext';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 import { lifegridFlaskApi } from '../services/lifegridApi';
 import { UserProfile, UserRole } from '../types/lifegrid';
+import { getVolunteerCallProgress } from '../utils/volunteerCalls';
 import {
   AlertBanner,
   SeverityText,
@@ -33,6 +34,7 @@ export const AdminCommandCentre: React.FC = () => {
     reliefGaps,
     assignVolunteerToIncident,
     verifyIncident,
+    refreshWorkspaceData,
     navigate,
     setSelectedIncidentId,
   } = useApp();
@@ -43,6 +45,9 @@ export const AdminCommandCentre: React.FC = () => {
   const [commandNotice, setCommandNotice] = useState<string | null>(null);
   const [managedUsers, setManagedUsers] = useState<UserProfile[]>([]);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
+  const [pollIncidentId, setPollIncidentId] = useState('');
+  const [pollRequiredVolunteers, setPollRequiredVolunteers] = useState('3');
+  const [creatingVolunteerCall, setCreatingVolunteerCall] = useState(false);
 
   const loadManagedUsers = useCallback(async () => {
     if (apiConfig.mode !== 'live_flask' || user?.role !== 'admin') return;
@@ -117,6 +122,16 @@ export const AdminCommandCentre: React.FC = () => {
   ).length;
   const availableVolunteers = volunteers.filter((v) => v.availability === 'available');
   const severeGaps = reliefGaps.filter((g) => g.gapSeverity === 'severe').length;
+  const volunteerCalls = incidents.flatMap((incident) => {
+    const progress = getVolunteerCallProgress(incident);
+    return progress ? [{ incident, progress }] : [];
+  });
+  const pollableIncidents = incidents.filter(
+    (incident) =>
+      incident.status !== 'resolved' &&
+      incident.verificationStatus === 'verified' &&
+      !getVolunteerCallProgress(incident)
+  );
 
   const sortedVolunteers = [...volunteers].sort((a, b) => {
     if (a.availability === b.availability) return a.fullName.localeCompare(b.fullName);
@@ -147,6 +162,37 @@ export const AdminCommandCentre: React.FC = () => {
       );
     } finally {
       setAssigningIncidentId(null);
+    }
+  };
+
+
+  const handleCreateVolunteerCall = async () => {
+    const requiredCount = Number(pollRequiredVolunteers);
+    if (!pollIncidentId || !Number.isInteger(requiredCount) || requiredCount < 1 || requiredCount > 100) {
+      setCommandError('Choose a verified incident and enter a volunteer count from 1 to 100.');
+      return;
+    }
+
+    const selectedIncident = incidents.find((incident) => incident.id === pollIncidentId);
+    if (!selectedIncident) {
+      setCommandError('The selected incident is no longer available.');
+      return;
+    }
+
+    setCreatingVolunteerCall(true);
+    setCommandError(null);
+    setCommandNotice(null);
+    try {
+      await lifegridFlaskApi.volunteers.createCall(apiConfig, pollIncidentId, requiredCount);
+      await refreshWorkspaceData();
+      setPollIncidentId('');
+      setCommandNotice(
+        \`Volunteer call opened for \${selectedIncident.referenceCode}: \${requiredCount} responders requested.\`
+      );
+    } catch (err) {
+      setCommandError(err instanceof Error ? err.message : 'Failed to open volunteer call.');
+    } finally {
+      setCreatingVolunteerCall(false);
     }
   };
 
@@ -272,6 +318,115 @@ export const AdminCommandCentre: React.FC = () => {
             <p className="text-xs text-slate-600 mt-1">
               Across {supplyHubs.length} regional relief depots
             </p>
+          </div>
+        </section>
+
+        {/* Volunteer Call Polls */}
+        <section className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-5">
+          <div>
+            <h2 className="font-display text-base font-bold text-navy-950">Volunteer Response Polls</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Request the number of responders needed for a verified incident. Each acceptance reduces the remaining requirement.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_150px_auto] gap-3 items-end">
+            <label className="block text-xs font-semibold text-slate-600">
+              Verified incident
+              <select
+                value={pollIncidentId}
+                onChange={(event) => setPollIncidentId(event.target.value)}
+                disabled={apiConfig.mode !== 'live_flask' || pollableIncidents.length === 0 || creatingVolunteerCall}
+                className="mt-1.5 w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg bg-white text-navy-900"
+              >
+                <option value="">Select an incident...</option>
+                {pollableIncidents.map((incident) => (
+                  <option key={incident.id} value={incident.id}>
+                    {incident.referenceCode} · {incident.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-slate-600">
+              Volunteers needed
+              <input
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                value={pollRequiredVolunteers}
+                onChange={(event) => setPollRequiredVolunteers(event.target.value)}
+                disabled={apiConfig.mode !== 'live_flask' || creatingVolunteerCall}
+                className="mt-1.5 w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg bg-white text-navy-900"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void handleCreateVolunteerCall()}
+              disabled={
+                apiConfig.mode !== 'live_flask' ||
+                !pollIncidentId ||
+                creatingVolunteerCall ||
+                !Number.isInteger(Number(pollRequiredVolunteers)) ||
+                Number(pollRequiredVolunteers) < 1 ||
+                Number(pollRequiredVolunteers) > 100
+              }
+              className="px-4 py-2.5 text-xs font-semibold bg-teal-700 text-white rounded-lg hover:bg-teal-800 disabled:opacity-50"
+            >
+              {creatingVolunteerCall ? 'Opening Poll...' : 'Create Volunteer Poll'}
+            </button>
+          </div>
+          {apiConfig.mode !== 'live_flask' && (
+            <p className="text-xs text-amber-700">Volunteer polls are available in Live Flask mode.</p>
+          )}
+          {apiConfig.mode === 'live_flask' && pollableIncidents.length === 0 && (
+            <p className="text-xs text-slate-500">There are no verified incidents waiting for a volunteer poll.</p>
+          )}
+
+          <div className="border-t border-slate-100 pt-4 space-y-3">
+            <h3 className="text-sm font-semibold text-navy-900">Current Poll Progress</h3>
+            {volunteerCalls.length === 0 ? (
+              <p className="text-xs text-slate-500">No volunteer polls have been created yet.</p>
+            ) : (
+              volunteerCalls.map(({ incident, progress }) => {
+                const percent = Math.min(
+                  100,
+                  Math.round((progress.acceptedVolunteers / progress.requiredVolunteers) * 100)
+                );
+                const acceptedNames = progress.acceptedCallSigns.map(
+                  (callSign) => volunteers.find((volunteer) => volunteer.callSign === callSign)?.fullName || callSign
+                );
+                return (
+                  <div key={incident.id} className="rounded-xl border border-slate-200 p-4 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-mono text-slate-500">{incident.referenceCode} · {incident.district}</p>
+                        <p className="text-sm font-semibold text-navy-950">{incident.title}</p>
+                      </div>
+                      <span className="text-xs font-semibold text-teal-800">
+                        {progress.acceptedVolunteers}/{progress.requiredVolunteers} accepted
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-full rounded-full bg-teal-600" style={{ width: \`\${percent}%\` }} />
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                      <p className="text-xs text-slate-600">
+                        {progress.remainingVolunteers === 0
+                          ? 'Volunteer requirement fulfilled.'
+                          : \`\${progress.remainingVolunteers} more volunteer(s) needed.\`}
+                      </p>
+                      <span className="text-xs font-medium text-slate-500">
+                        {progress.isOpen ? 'Open' : 'Filled or closed'}
+                      </span>
+                    </div>
+                    {acceptedNames.length > 0 && (
+                      <p className="text-xs text-slate-500">Accepted: {acceptedNames.join(', ')}</p>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
         </section>
 
