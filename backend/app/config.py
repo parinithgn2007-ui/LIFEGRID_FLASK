@@ -60,8 +60,28 @@ def _parse_cors_origins(raw: str | None) -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
+def _parse_admin_emails(*raw_values: str | None) -> list[str]:
+    """Parse comma-separated authorized administrator emails in normalized lowercase."""
+    emails: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_values:
+        if not raw:
+            continue
+        for item in raw.split(","):
+            normalized = item.strip().lower()
+            if normalized and "@" in normalized and normalized not in seen:
+                seen.add(normalized)
+                emails.append(normalized)
+    return emails
+
+
 class BaseConfig:
     """Base configuration shared across all environments."""
+
+    AUTHORIZED_ADMIN_EMAILS = _parse_admin_emails(
+        os.getenv("AUTHORIZED_ADMIN_EMAILS"),
+        os.getenv("ADMIN_EMAIL"),
+    )
 
     SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY") or secrets.token_hex(32)
@@ -105,9 +125,10 @@ class BaseConfig:
     # Email configuration
     EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "resend")
     RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
-    EMAIL_FROM = os.getenv(
-        "EMAIL_FROM",
-        "LIFEGRID Emergency Ops <notifications@lifegrid.local>",
+    EMAIL_FROM = (
+        os.getenv("EMAIL_FROM")
+        or os.getenv("RESEND_FROM_EMAIL")
+        or "LIFEGRID Emergency Ops <notifications@lifegrid.local>"
     )
     EMAIL_REPLY_TO = os.getenv("EMAIL_REPLY_TO", "")
     EMAIL_RETRY_ATTEMPTS = int(os.getenv("EMAIL_RETRY_ATTEMPTS", "2"))
@@ -138,6 +159,8 @@ class TestingConfig(BaseConfig):
 
     SECRET_KEY = secrets.token_hex(32)
     JWT_SECRET_KEY = secrets.token_hex(32)
+
+    AUTHORIZED_ADMIN_EMAILS: list[str] = []
 
     AI_PROVIDER = "heuristic"
     GEMINI_API_KEY = ""

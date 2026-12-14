@@ -12,6 +12,7 @@ from app.services.ai.provider import (
     log_provider_fallback,
 )
 from app.services.incident_service import ALLOWED_CATEGORIES, ALLOWED_SEVERITIES
+from app.utils.authz import is_authorized_admin
 from app.utils.errors import ApiError
 from app.utils.image_validation import validate_uploaded_image
 
@@ -184,7 +185,43 @@ def classify_incident(payload: dict) -> dict:
     return _heuristic_classify(text, district)
 
 
-def find_duplicate_candidates(payload: dict) -> list[dict]:
+ALLOWED_AI_ROLES = {"citizen", "volunteer", "admin"}
+
+
+def _resolve_ai_access_scope(current_user) -> tuple[str, bool, str | None]:
+    """Validate authenticated user role/district and return (role, is_admin, scoped_district)."""
+    if current_user is None or not getattr(current_user, "is_active", False):
+        raise ApiError("Authentication required.", 401, "unauthorized")
+
+    role = (getattr(current_user, "role", None) or "").strip().lower()
+    if role not in ALLOWED_AI_ROLES:
+        raise ApiError(
+            "You do not have permission to access AI tools.",
+            403,
+            "forbidden",
+        )
+
+    if role == "admin":
+        if not is_authorized_admin(current_user):
+            raise ApiError(
+                "This administrator account is not in the authorized administrator allowlist.",
+                403,
+                "forbidden",
+            )
+        return role, True, None
+
+    user_district = (getattr(current_user, "district", None) or "").strip()
+    if not user_district:
+        raise ApiError(
+            "A registered district is required to access district-scoped AI tools.",
+            403,
+            "forbidden",
+        )
+    return role, False, user_district
+
+
+def find_duplicate_candidates(payload: dict, current_user=None) -> list[dict]:
+    _, is_admin, scoped_district = _resolve_ai_access_scope(current_user)
     if not isinstance(payload, dict):
         raise ApiError("Request body must be JSON.", 400, "invalid_payload")
 
@@ -205,7 +242,10 @@ def find_duplicate_candidates(payload: dict) -> list[dict]:
     query_text = f"{title} {description}".strip()
     query_tokens = _tokenize(query_text)
 
-    active_incidents = Incident.query.filter(Incident.status != "resolved").all()
+    inc_query = Incident.query.filter(Incident.status != "resolved")
+    if not is_admin:
+        inc_query = inc_query.filter(Incident.district == scoped_district)
+    active_incidents = inc_query.all()
     candidates: list[dict] = []
 
     for inc in active_incidents:
@@ -242,11 +282,16 @@ def find_duplicate_candidates(payload: dict) -> list[dict]:
     return candidates[:5]
 
 
-def generate_situation_summary(payload: dict) -> dict:
+def generate_situation_summary(payload: dict, current_user=None) -> dict:
+    _, is_admin, scoped_district = _resolve_ai_access_scope(current_user)
     if not isinstance(payload, dict):
         raise ApiError("Request body must be JSON.", 400, "invalid_payload")
 
-    district = (payload.get("district") or "").strip() or "All Active Districts"
+    if is_admin:
+        district = (payload.get("district") or "").strip() or "All Active Districts"
+    else:
+        district = scoped_district
+
     try:
         window_hours = int(payload.get("timeWindowHours", 24))
     except (TypeError, ValueError):
@@ -254,7 +299,7 @@ def generate_situation_summary(payload: dict) -> dict:
     if window_hours <= 0 or window_hours > 720:
         raise ApiError("timeWindowHours must be between 1 and 720.", 400, "validation_error")
 
-    is_corridor = district.lower() in {
+    is_corridor = is_admin and district.lower() in {
         "all",
         "all active districts",
         "karnataka multi-district corridor",
@@ -389,7 +434,8 @@ def generate_situation_summary(payload: dict) -> dict:
     return fallback_summary
 
 
-def predict_resource_demand(payload: dict) -> list[dict]:
+def predict_resource_demand(payload: dict, current_user=None) -> list[dict]:
+    _, is_admin, scoped_district = _resolve_ai_access_scope(current_user)
     if not isinstance(payload, dict):
         raise ApiError("Request body must be JSON.", 400, "invalid_payload")
 
@@ -400,9 +446,18 @@ def predict_resource_demand(payload: dict) -> list[dict]:
     if horizon not in (24, 72):
         raise ApiError("horizonHours must be 24 or 72.", 400, "validation_error")
 
-    open_incidents = Incident.query.filter(Incident.status != "resolved").all()
-    gap_zones = ReliefGapZone.query.all()
-    hubs = SupplyHub.query.all()
+    inc_query = Incident.query.filter(Incident.status != "resolved")
+    gap_query = ReliefGapZone.query
+    hub_query = SupplyHub.query
+
+    if not is_admin:
+        inc_query = inc_query.filter(Incident.district == scoped_district)
+        gap_query = gap_query.filter(ReliefGapZone.district == scoped_district)
+        hub_query = hub_query.filter(SupplyHub.district == scoped_district)
+
+    open_incidents = inc_query.all()
+    gap_zones = gap_query.all()
+    hubs = hub_query.all()
 
     districts = sorted(
         {i.district for i in open_incidents} | {g.district for g in gap_zones}
@@ -457,23 +512,38 @@ def predict_resource_demand(payload: dict) -> list[dict]:
     return rows
 
 
-def compute_smart_matches(payload: dict | None = None) -> list[dict]:
+def compute_smart_matches(payload: dict | None = None, current_user=None) -> list[dict]:
     """Advisory volunteer-to-incident-to-hub matching. Never performs automatic dispatch."""
-    filter_district = None
-    if isinstance(payload, dict) and payload.get("district"):
-        filter_district = str(payload["district"]).strip()
+    role, is_admin, scoped_district = _resolve_ai_access_scope(current_user)
+    if role == "citizen":
+        raise ApiError(
+            "Smart volunteer dispatch matching is restricted to coordinators and volunteers.",
+            403,
+            "forbidden",
+        )
+
+    if not is_admin:
+        filter_district = scoped_district
+    else:
+        filter_district = None
+        if isinstance(payload, dict) and payload.get("district"):
+            filter_district = str(payload["district"]).strip()
 
     inc_query = Incident.query.filter(
         Incident.status != "resolved",
         Incident.verification_status != "rejected",
         Incident.assigned_volunteer_id.is_(None),
     )
+    vol_query = VolunteerProfile.query.filter_by(availability="available")
+    hub_query = SupplyHub.query
     if filter_district:
         inc_query = inc_query.filter(Incident.district == filter_district)
+        vol_query = vol_query.filter(VolunteerProfile.district == filter_district)
+        hub_query = hub_query.filter(SupplyHub.district == filter_district)
 
     open_incidents = inc_query.order_by(Incident.reported_at.desc()).all()
-    available_volunteers = VolunteerProfile.query.filter_by(availability="available").all()
-    hubs = SupplyHub.query.all()
+    available_volunteers = vol_query.all()
+    hubs = hub_query.all()
 
     if not open_incidents or not available_volunteers:
         return []
@@ -723,7 +793,8 @@ def analyze_incident_image(file_obj: FileStorage | None, image_url: str | None =
 
 
 
-def conversational_copilot(payload: dict, current_user) -> dict:
+def conversational_copilot(payload: dict, current_user=None) -> dict:
+    role, is_admin, scoped_district = _resolve_ai_access_scope(current_user)
     if not isinstance(payload, dict):
         raise ApiError("Request body must be JSON.", 400, "invalid_payload")
 
@@ -734,11 +805,6 @@ def conversational_copilot(payload: dict, current_user) -> dict:
     message = message.strip()
     if not message:
         raise ApiError("message is required.", 400, "validation_error")
-
-    # Use authenticated account details, never frontend-supplied identity.
-    role = (current_user.role or "citizen").strip().lower()
-    user_district = (current_user.district or "Karnataka").strip()
-    is_admin = role == "admin"
 
     # Build queries according to the authenticated user's permissions.
     incident_query = Incident.query.filter(
@@ -758,16 +824,16 @@ def conversational_copilot(payload: dict, current_user) -> dict:
     # their registered district.
     if not is_admin:
         incident_query = incident_query.filter(
-            Incident.district == user_district
+            Incident.district == scoped_district
         )
         hub_query = hub_query.filter(
-            SupplyHub.district == user_district
+            SupplyHub.district == scoped_district
         )
         volunteer_query = volunteer_query.filter(
-            VolunteerProfile.district == user_district
+            VolunteerProfile.district == scoped_district
         )
         gap_query = gap_query.filter(
-            ReliefGapZone.district == user_district
+            ReliefGapZone.district == scoped_district
         )
 
     open_incidents = (
@@ -785,7 +851,7 @@ def conversational_copilot(payload: dict, current_user) -> dict:
         for incident in referenced_incidents
     ]
 
-    display_district = "All districts" if is_admin else user_district
+    display_district = "All districts" if is_admin else scoped_district
 
     provider = get_gemini_provider()
 

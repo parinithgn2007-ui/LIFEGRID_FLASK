@@ -8,9 +8,11 @@ from app.services.email_service import (
     send_account_security_email,
     send_registration_welcome_email,
 )
+from app.utils.authz import is_authorized_admin_email
 from app.utils.errors import ApiError
 
 ALLOWED_ROLES = {"citizen", "volunteer", "admin"}
+PUBLIC_REGISTRATION_ROLES = {"citizen", "volunteer"}
 ALLOWED_LANGUAGES = {"en", "kn", "bilingual"}
 ALLOWED_AVAILABILITY = {"available", "on_mission", "off_duty"}
 
@@ -32,7 +34,7 @@ def _generate_call_sign(district: str) -> str:
 
 
 def register_user(payload: dict) -> dict:
-    """Register a citizen, volunteer, or admin user and issue a JWT access token."""
+    """Register a citizen or volunteer user and issue a JWT access token."""
     if not isinstance(payload, dict):
         raise ApiError("Request body must be JSON.", 400, "invalid_payload")
 
@@ -51,9 +53,15 @@ def register_user(payload: dict) -> dict:
     phone = _validate_phone(payload.get("phone") or "")
     if not isinstance(password, str) or len(password) < 6:
         raise ApiError("Password must be at least 6 characters.", 400, "validation_error")
-    if role not in ALLOWED_ROLES:
+    if role == "admin":
         raise ApiError(
-            f"Role must be one of: {', '.join(sorted(ALLOWED_ROLES))}.",
+            "Administrator accounts cannot be created through public registration.",
+            403,
+            "forbidden",
+        )
+    if role not in PUBLIC_REGISTRATION_ROLES:
+        raise ApiError(
+            f"Role must be one of: {', '.join(sorted(PUBLIC_REGISTRATION_ROLES))}.",
             400,
             "validation_error",
         )
@@ -143,6 +151,13 @@ def authenticate_user(payload: dict) -> dict:
 
     if not user.is_active:
         raise ApiError("User account is disabled.", 403, "account_disabled")
+
+    if user.role == "admin" and not is_authorized_admin_email(user.email):
+        raise ApiError(
+            "This administrator account is not in the authorized administrator allowlist.",
+            403,
+            "forbidden",
+        )
 
     token = create_access_token(identity=user.id, additional_claims={"role": user.role})
     return {"access_token": token, "user": user.to_dict()}
@@ -253,6 +268,12 @@ def admin_update_user(admin_user: User, target_user_id: str, payload: dict) -> d
             raise ApiError("Invalid role.", 400, "validation_error")
         if target.id == admin_user.id and next_role != "admin":
             raise ApiError("You cannot change your own admin role.", 400, "invalid_state")
+        if next_role == "admin" and not is_authorized_admin_email(target.email):
+            raise ApiError(
+                "Only explicitly authorized administrator emails configured in AUTHORIZED_ADMIN_EMAILS may hold the admin role.",
+                403,
+                "forbidden",
+            )
         if target.role != next_role:
             target.role = next_role
             changes.append(f"role changed to {next_role}")

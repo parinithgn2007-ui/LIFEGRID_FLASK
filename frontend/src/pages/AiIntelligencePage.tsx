@@ -795,7 +795,7 @@ export const AiIntelligencePage: React.FC = () => {
                   onChange={(e) => setSummaryDistrict(e.target.value)}
                   aria-label="Summary region or district"
                   placeholder="Any Indian District or All Active"
-                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white w-56"
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white w-full sm:w-56"
                 />
                 <datalist id="ai-summary-india-districts">
                   <option value="Karnataka Multi-District Corridor" />
@@ -965,16 +965,22 @@ export const AiIntelligencePage: React.FC = () => {
                   language, and ETA.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleFetchSmartMatches}
-                disabled={busy}
-                className="px-4 py-2 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800 disabled:opacity-60 whitespace-nowrap"
-              >
-                {busy ? 'Matching...' : 'Generate Advisory Matches'}
-              </button>
+              {user?.role !== 'citizen' && (
+                <button
+                  type="button"
+                  onClick={handleFetchSmartMatches}
+                  disabled={busy}
+                  className="px-4 py-2 text-xs font-semibold bg-navy-900 text-white rounded-lg hover:bg-navy-800 disabled:opacity-60 whitespace-nowrap"
+                >
+                  {busy ? 'Matching...' : 'Generate Advisory Matches'}
+                </button>
+              )}
             </div>
-            {smartMatches.length === 0 ? (
+            {user?.role === 'citizen' ? (
+              <div className="p-6 border border-slate-200 rounded-xl text-xs text-slate-600 bg-slate-50">
+                Smart volunteer dispatch matching is restricted to verified volunteers and district administrators.
+              </div>
+            ) : smartMatches.length === 0 ? (
               <div className="p-6 border border-slate-200 rounded-xl text-xs text-slate-500">
                 {apiConfig.mode === 'live_flask'
                   ? 'Click Generate Advisory Matches to pair unassigned open incidents with available volunteer units in your database.'

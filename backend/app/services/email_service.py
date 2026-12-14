@@ -1,5 +1,6 @@
 import html
 import logging
+import re
 import time
 from typing import Iterable
 
@@ -8,10 +9,12 @@ import requests
 
 from app.extensions import db
 from app.models import EmailDeliveryLog, Incident, ResourceRequest, User, VolunteerProfile
+from app.utils.authz import is_authorized_admin
 
 logger = logging.getLogger(__name__)
 
 RESEND_ENDPOINT = "https://api.resend.com/emails"
+SENSITIVE_TOKEN_RE = re.compile(r"\bre_[A-Za-z0-9_]{8,}\b")
 PLACEHOLDER_API_KEYS = {
     "re_replace_with_your_resend_api_key",
     "your-resend-api-key",
@@ -121,6 +124,37 @@ def _render_email_html(
 </html>"""
 
 
+def _extract_resend_error_detail(resp: requests.Response, sender: str) -> str:
+    """Extract a safe, actionable Resend API error summary without exposing secrets."""
+    detail = ""
+    err_name = ""
+    try:
+        body = resp.json()
+        if isinstance(body, dict):
+            err_name = str(body.get("name") or "").strip()
+            detail = str(body.get("message") or "").strip()
+    except ValueError:
+        detail = ""
+
+    clean_detail = SENSITIVE_TOKEN_RE.sub("[redacted]", detail)[:220]
+    prefix = f"Email provider returned HTTP {resp.status_code}"
+    if err_name:
+        prefix = f"{prefix} ({err_name[:48]})"
+    summary = f"{prefix}: {clean_detail}" if clean_detail else f"{prefix}."
+
+    if resp.status_code == 403 and (
+        "onboarding@resend.dev" in sender.lower()
+        or "testing emails" in clean_detail.lower()
+        or "domain" in clean_detail.lower()
+        or not clean_detail
+    ):
+        summary = (
+            f"{summary} Verify your sending domain in Resend and set EMAIL_FROM "
+            f"(or RESEND_FROM_EMAIL) to an address on that verified domain."
+        )
+    return summary[:500]
+
+
 def _send_via_resend(
     *,
     recipient_email: str,
@@ -132,12 +166,13 @@ def _send_via_resend(
     """Send email through Resend REST API with bounded retries on transient errors.
 
     Returns (status, provider_message_id, attempts, safe_error_summary).
-    Never returns 'sent' unless Resend returns HTTP 2xx with a confirmed message id.
+    Never returns 'accepted' unless Resend returns HTTP 2xx with a confirmed message id.
     """
     provider = (current_app.config.get("EMAIL_PROVIDER") or "disabled").strip().lower()
     api_key = (current_app.config.get("RESEND_API_KEY") or "").strip()
     sender = (
         current_app.config.get("EMAIL_FROM")
+        or current_app.config.get("RESEND_FROM_EMAIL")
         or "LIFEGRID Emergency Ops <notifications@lifegrid.local>"
     ).strip()
     reply_to = (current_app.config.get("EMAIL_REPLY_TO") or "").strip()
@@ -161,9 +196,11 @@ def _send_via_resend(
     }
 
     total_attempts = max(1, int(max_retries) + 1)
+    attempts_made = 0
     last_error = "Email delivery failed."
 
     for attempt in range(1, total_attempts + 1):
+        attempts_made = attempt
         try:
             resp = requests.post(
                 RESEND_ENDPOINT,
@@ -183,7 +220,7 @@ def _send_via_resend(
                 break
 
             # Retry only on transient rate limit / server errors
-            last_error = f"Email provider returned HTTP {resp.status_code}."
+            last_error = _extract_resend_error_detail(resp, sender)
             if resp.status_code not in {429, 500, 502, 503, 504}:
                 break
         except requests.RequestException as exc:
@@ -192,7 +229,7 @@ def _send_via_resend(
         if attempt < total_attempts and not current_app.config.get("TESTING"):
             time.sleep(0.25 * attempt)
 
-    return ("failed", None, total_attempts, last_error)
+    return ("failed", None, attempts_made, last_error)
 
 
 def dispatch_email_notification(
@@ -309,7 +346,7 @@ def send_incident_submitted_citizen_email(incident: Incident, citizen: User | No
 
 def send_new_incident_admin_emails(incident: Incident, admins: Iterable[User]) -> None:
     for admin in admins:
-        if not admin.email or not admin.is_active:
+        if not is_authorized_admin(admin) or not admin.email:
             continue
         subject = f"[LIFEGRID SEOC Alert] New {incident.severity.upper()} Incident {incident.reference_code}"
         details = [
@@ -490,6 +527,54 @@ def send_volunteer_assignment_email(
     )
 
 
+def send_volunteer_dispatch_update_email(
+    incident: Incident,
+    volunteer: VolunteerProfile | None,
+    volunteer_user: User | None,
+    *,
+    note: str,
+    timeline_entry_id: str,
+) -> None:
+    """Notify the currently assigned volunteer when a coordinator updates mission status or instructions."""
+    if not volunteer_user or not volunteer_user.email or not volunteer_user.is_active:
+        return
+    unit_label = (
+        f"{volunteer.full_name} ({volunteer.call_sign})"
+        if volunteer
+        else volunteer_user.full_name
+    )
+    readable_status = incident.status.replace("_", " ").title()
+    subject = f"[LIFEGRID Dispatch Update] {incident.reference_code} — {readable_status}"
+    details = [
+        ("Assigned Unit", unit_label),
+        ("Incident", incident.title),
+        ("Updated Status", readable_status),
+        ("District & Ward", f"{incident.district} · {incident.ward}"),
+        ("Coordinator Note", note),
+    ]
+    text_body = (
+        f"Dispatch update for {incident.reference_code}: status is now {readable_status}. "
+        f"Note: {note}"
+    )
+    html_body = _render_email_html(
+        badge="Dispatch Coordination Update",
+        headline=f"Mission Update: {readable_status}",
+        intro=f"Hello {volunteer_user.full_name}, coordinator instructions were updated for your active mission.",
+        reference_code=incident.reference_code,
+        details=details,
+        footer_note="Open Volunteer Operations in LIFEGRID to review the updated instructions.",
+    )
+    dispatch_email_notification(
+        dedup_key=f"vol_dispatch_update:{incident.id}:{timeline_entry_id}:{volunteer_user.id}",
+        event_type="volunteer_dispatch_update",
+        recipient_email=volunteer_user.email,
+        subject=subject,
+        html_body=html_body,
+        text_body=text_body,
+        reference_code=incident.reference_code,
+    )
+
+
 def send_resource_request_status_email(
     resource_request: ResourceRequest,
     requester: User | None,
@@ -604,7 +689,7 @@ def send_volunteer_progress_admin_email(
     )
     readable_status = incident.status.replace("_", " ").title()
     for admin in admins:
-        if not admin.email or not admin.is_active:
+        if not is_authorized_admin(admin) or not admin.email:
             continue
         subject = f"[LIFEGRID Field Update] {incident.reference_code} — {readable_status}"
         details = [
@@ -718,7 +803,7 @@ def send_admin_resource_request_alert(
 ) -> None:
     requester_name = requester.full_name if requester else "Field User"
     for admin in admins:
-        if not admin.email or not admin.is_active:
+        if not is_authorized_admin(admin) or not admin.email:
             continue
         subject = f"[LIFEGRID Logistics Alert] {resource_request.urgency.upper()} Resource Request ({resource_request.target_district})"
         details = [
@@ -778,7 +863,7 @@ def send_resource_allocation_email(
         )
 
     for admin in admins:
-        if not admin.email or not admin.is_active:
+        if not is_authorized_admin(admin) or not admin.email:
             continue
         subject = f"[LIFEGRID Depot] Allocated {quantity} {unit} ({sku}) to {target_district}"
         text_body = (
@@ -844,7 +929,7 @@ def send_resource_shortage_alert_email(
         else "LOW STOCK"
     )
     for admin in admins:
-        if not admin.email or not admin.is_active:
+        if not is_authorized_admin(admin) or not admin.email:
             continue
         subject = f"[LIFEGRID Shortage Alert] {severity_label}: {item_name} ({sku}) at {hub_name}"
         details = [
