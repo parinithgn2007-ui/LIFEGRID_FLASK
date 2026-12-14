@@ -258,16 +258,13 @@ def _volunteer_call_state(incident: Incident) -> dict | None:
 def create_volunteer_call(
     admin_user: User, incident_id: str, required_volunteers: object
 ) -> dict:
-    if isinstance(required_volunteers, bool):
+    if isinstance(required_volunteers, bool) or not str(required_volunteers).strip().isdigit():
         raise ApiError("requiredVolunteers must be a whole number.", 400, "validation_error")
-    try:
-        required_count = int(required_volunteers)
-    except (TypeError, ValueError):
-        raise ApiError("requiredVolunteers must be a whole number.", 400, "validation_error")
+    required_count = int(required_volunteers)
     if required_count < 1 or required_count > 100:
         raise ApiError("requiredVolunteers must be between 1 and 100.", 400, "validation_error")
 
-    incident = db.session.get(Incident, incident_id)
+    incident = Incident.query.filter_by(id=incident_id).with_for_update().first()
     if not incident:
         raise ApiError("Incident not found.", 404, "not_found")
     if incident.status == "resolved" or incident.verification_status == "rejected":
@@ -295,7 +292,7 @@ def create_volunteer_call(
 
 def accept_volunteer_call(user: User, incident_id: str) -> dict:
     volunteer = get_volunteer_by_user(user)
-    incident = db.session.get(Incident, incident_id)
+    incident = Incident.query.filter_by(id=incident_id).with_for_update().first()
     if not incident:
         raise ApiError("Incident not found.", 404, "not_found")
     if incident.status == "resolved" or incident.verification_status == "rejected":
