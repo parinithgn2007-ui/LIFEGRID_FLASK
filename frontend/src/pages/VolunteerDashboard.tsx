@@ -229,7 +229,7 @@ export const VolunteerDashboard: React.FC = () => {
       setActionNotice(
         progress.remainingVolunteers === 0
           ? 'Your acceptance was recorded. The volunteer requirement is now fulfilled.'
-          : \`Your acceptance was recorded. \${progress.remainingVolunteers} more volunteer(s) needed.\`
+          : `Your acceptance was recorded. ${progress.remainingVolunteers} more volunteer(s) needed.`
       );
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to accept this volunteer call.');
@@ -517,7 +517,7 @@ export const VolunteerDashboard: React.FC = () => {
                         </span>
                       </div>
                       <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                        <div className="h-full rounded-full bg-teal-600" style={{ width: \`\${percent}%\` }} />
+                        <div className="h-full rounded-full bg-teal-600" style={{ width: `${percent}%` }} />
                       </div>
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <p className="text-xs text-slate-600">
@@ -525,7 +525,7 @@ export const VolunteerDashboard: React.FC = () => {
                             ? 'You have accepted this call.'
                             : progress.remainingVolunteers === 0
                             ? 'The volunteer requirement is fulfilled.'
-                            : \`\${progress.remainingVolunteers} more volunteer(s) needed.\`}
+                            : `${progress.remainingVolunteers} more volunteer(s) needed.`}
                         </p>
                         <button
                           type="button"

@@ -187,7 +187,7 @@ export const AdminCommandCentre: React.FC = () => {
       await refreshWorkspaceData();
       setPollIncidentId('');
       setCommandNotice(
-        \`Volunteer call opened for \${selectedIncident.referenceCode}: \${requiredCount} responders requested.\`
+        `Volunteer call opened for ${selectedIncident.referenceCode}: ${requiredCount} responders requested.`
       );
     } catch (err) {
       setCommandError(err instanceof Error ? err.message : 'Failed to open volunteer call.');
@@ -408,13 +408,13 @@ export const AdminCommandCentre: React.FC = () => {
                       </span>
                     </div>
                     <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                      <div className="h-full rounded-full bg-teal-600" style={{ width: \`\${percent}%\` }} />
+                      <div className="h-full rounded-full bg-teal-600" style={{ width: `${percent}%` }} />
                     </div>
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                       <p className="text-xs text-slate-600">
                         {progress.remainingVolunteers === 0
                           ? 'Volunteer requirement fulfilled.'
-                          : \`\${progress.remainingVolunteers} more volunteer(s) needed.\`}
+                          : `${progress.remainingVolunteers} more volunteer(s) needed.`}
                       </p>
                       <span className="text-xs font-medium text-slate-500">
                         {progress.isOpen ? 'Open' : 'Filled or closed'}

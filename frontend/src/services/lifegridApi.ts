@@ -417,7 +417,7 @@ export const lifegridFlaskApi = {
         remainingVolunteers: number;
         acceptedCallSigns: string[];
         isOpen: boolean;
-      }>(config, \`/volunteers/incidents/\${incidentId}/call\`, {
+      }>(config, `/volunteers/incidents/${incidentId}/call`, {
         method: 'POST',
         body: JSON.stringify({ requiredVolunteers }),
       });
@@ -429,7 +429,7 @@ export const lifegridFlaskApi = {
         remainingVolunteers: number;
         acceptedCallSigns: string[];
         isOpen: boolean;
-      }>(config, \`/volunteers/me/incidents/\${incidentId}/accept\`, {
+      }>(config, `/volunteers/me/incidents/${incidentId}/accept`, {
         method: 'POST',
       });
     },
