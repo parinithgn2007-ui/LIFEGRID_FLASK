@@ -133,12 +133,14 @@ export const AdminCommandCentre: React.FC = () => {
       !getVolunteerCallProgress(incident)
   );
 
-  // Keep the administrator's poll counts current while this command screen is open.
+  const hasOpenVolunteerCalls = volunteerCalls.some(({ progress }) => progress.isOpen);
+
+  // Keep the administrator's poll counts current while an open call is being filled.
   useEffect(() => {
     if (
       apiConfig.mode !== 'live_flask' ||
       user?.role !== 'admin' ||
-      volunteerCalls.length === 0
+      !hasOpenVolunteerCalls
     ) {
       return;
     }
@@ -146,7 +148,7 @@ export const AdminCommandCentre: React.FC = () => {
       void refreshWorkspaceData();
     }, 10000);
     return () => window.clearInterval(refreshId);
-  }, [apiConfig.mode, user?.role, volunteerCalls.length, refreshWorkspaceData]);
+  }, [apiConfig.mode, user?.role, hasOpenVolunteerCalls, refreshWorkspaceData]);
 
   const sortedVolunteers = [...volunteers].sort((a, b) => {
     if (a.availability === b.availability) return a.fullName.localeCompare(b.fullName);
